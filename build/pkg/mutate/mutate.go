@@ -8,7 +8,7 @@ import (
 	"log"
 	"os"
 
-	v1beta1 "k8s.io/api/admission/v1beta1"
+	admissionv1 "k8s.io/api/admission/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -58,7 +58,7 @@ func mutateInternal(body []byte, verbose bool, config Config) ([]byte, error) {
 	}
 
 	// unmarshal request into AdmissionReview struct
-	admReview := v1beta1.AdmissionReview{}
+	admReview := admissionv1.AdmissionReview{}
 	if err := json.Unmarshal(body, &admReview); err != nil {
 		return nil, fmt.Errorf("unmarshaling request failed with %s", err)
 	}
@@ -72,7 +72,7 @@ func mutateInternal(body []byte, verbose bool, config Config) ([]byte, error) {
 
 	responseBody := []byte{}
 	ar := admReview.Request
-	resp := v1beta1.AdmissionResponse{}
+	resp := admissionv1.AdmissionResponse{}
 
 	if ar != nil {
 
@@ -89,12 +89,13 @@ func mutateInternal(body []byte, verbose bool, config Config) ([]byte, error) {
 		// set response options
 		resp.Allowed = true
 		resp.UID = ar.UID
-		pT := v1beta1.PatchTypeJSONPatch
+		pT := admissionv1.PatchTypeJSONPatch
 		resp.PatchType = &pT // it's annoying that this needs to be a pointer as you cannot give a pointer to a constant?
 
 		// add some audit annotations, helpful to know why a object was modified, maybe (?)
+		// audit annotation keys must be qualified (e.g. "example.com/key")
 		resp.AuditAnnotations = map[string]string{
-			"mutateme": "yup it did it",
+			"kubetrust.io/decision": "injected",
 		}
 
 		// the actual mutation is done by a string in JSONPatch style, i.e. we don't _actually_ modify the object, but

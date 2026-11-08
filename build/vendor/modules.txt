@@ -30,6 +30,7 @@ github.com/pmezard/go-difflib/difflib
 # github.com/stretchr/testify v1.9.0
 ## explicit; go 1.17
 github.com/stretchr/testify/assert
+github.com/stretchr/testify/require
 # github.com/x448/float16 v0.8.4
 ## explicit; go 1.11
 github.com/x448/float16
@@ -58,6 +59,7 @@ gopkg.in/yaml.v2
 gopkg.in/yaml.v3
 # k8s.io/api v0.31.0
 ## explicit; go 1.22.0
+k8s.io/api/admission/v1
 k8s.io/api/admission/v1beta1
 k8s.io/api/authentication/v1
 k8s.io/api/batch/v1

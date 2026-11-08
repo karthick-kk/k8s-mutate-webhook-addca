@@ -5,14 +5,15 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	v1beta1 "k8s.io/api/admission/v1beta1"
+	admissionv1 "k8s.io/api/admission/v1"
 )
 
 func TestMutatesValidRequest(t *testing.T) {
 	rawJSON := `{
 		"kind": "AdmissionReview",
-		"apiVersion": "admission.k8s.io/v1beta1",
+		"apiVersion": "admission.k8s.io/v1",
 		"request": {
 			"uid": "7f0b2891-916f-4ed6-b7cd-27bff1815a8c",
 			"kind": {
@@ -130,14 +131,33 @@ func TestMutatesValidRequest(t *testing.T) {
 		t.Errorf("failed to mutate AdmissionRequest %s with error %s", string(response), err)
 	}
 
-	r := v1beta1.AdmissionReview{}
+	r := admissionv1.AdmissionReview{}
 	err = json.Unmarshal(response, &r)
 	assert.NoError(t, err, "failed to unmarshal with error %s", err)
 
 	rr := r.Response
-	assert.Equal(t, `[{"op":"replace","path":"/spec/containers/0/image","value":"debian"}]`, string(rr.Patch))
-	assert.Contains(t, rr.AuditAnnotations, "mutateme")
+	assert.Equal(t, `[{"op":"add","path":"/spec/volumes/-","value":{"configMap":{"defaultMode":420,"items":[{"key":"trust-bundle.pem","path":"ca-certificates.crt"}],"name":"trust-bundle"},"name":"ca-certificates"}},{"op":"add","path":"/spec/containers/0/volumeMounts/-","value":{"mountPath":"/etc/ssl/certs/","name":"ca-certificates","readOnly":true}},{"op":"add","path":"/spec/containers/0/volumeMounts/-","value":{"mountPath":"/var/lib/ca-certificates/ca-bundle.pem","name":"ca-certificates","readOnly":true,"subPath":"ca-certificates.crt"}}]`, string(rr.Patch))
+	assert.Equal(t, "injected", rr.AuditAnnotations["kubetrust.io/decision"])
 
+}
+
+func TestMutateAdmissionV1Review(t *testing.T) {
+	pod := `{"metadata":{"name":"web"},"spec":{"containers":[{"name":"app","image":"nginx"}]}}`
+	review := map[string]interface{}{
+		"uid":       "test-uid",
+		"kind":      map[string]string{"group": "", "version": "v1", "kind": "Pod"},
+		"object":    json.RawMessage(pod),
+		"operation": "CREATE",
+	}
+	req, _ := json.Marshal(map[string]interface{}{"request": review})
+	out, err := Mutate(req, false)
+	require.NoError(t, err)
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(out, &ar))
+	require.NotNil(t, ar.Response)
+	assert.Equal(t, admissionv1.PatchTypeJSONPatch, *ar.Response.PatchType)
+	assert.Contains(t, string(ar.Response.Patch), "ca-certificates")
 }
 
 func TestErrorsOnInvalidJson(t *testing.T) {
@@ -151,6 +171,11 @@ func TestErrorsOnInvalidJson(t *testing.T) {
 func TestErrorsOnInvalidPod(t *testing.T) {
 	rawJSON := `{
 		"request": {
+			"kind": {
+				"group": "",
+				"version": "v1",
+				"kind": "Pod"
+			},
 			"object": 111
 		}
 	}`
