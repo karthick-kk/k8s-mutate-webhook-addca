@@ -61,6 +61,14 @@ echo "==> Ensuring kind cluster $CLUSTER_NAME"
 if ! kind get clusters | grep -qx "$CLUSTER_NAME"; then
   kind create cluster --name "$CLUSTER_NAME"
 fi
+echo "==> Pinning kubectl/helm context to $CLUSTER_NAME"
+# The exists-guard above skips creation on re-runs, and only `kind create
+# cluster` switches the kubeconfig context — without an explicit pin every
+# kubectl/helm call would run against whatever context the kubeconfig
+# currently points at, possibly a foreign cluster. Export refreshes the
+# context entry; use-context pins it.
+kind export kubeconfig --name "$CLUSTER_NAME"
+kubectl config use-context "kind-$CLUSTER_NAME" >/dev/null
 
 echo "==> Loading image into cluster"
 kind load docker-image "$IMAGE" --name "$CLUSTER_NAME"
