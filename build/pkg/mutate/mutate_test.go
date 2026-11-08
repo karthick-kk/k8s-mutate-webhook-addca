@@ -2,12 +2,16 @@ package mutate
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	admissionv1 "k8s.io/api/admission/v1"
+
+	nsconfig "github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 )
 
 func TestMutatesValidRequest(t *testing.T) {
@@ -183,4 +187,114 @@ func TestErrorsOnInvalidPod(t *testing.T) {
 	if err == nil {
 		t.Error("did not fail when sending invalid pod")
 	}
+}
+
+func TestBuildPatchesAllKinds(t *testing.T) {
+	cases := []struct {
+		kind        string
+		obj         string
+		wantVolPath string
+		wantMntPath string // first container's first mount op path
+	}{
+		{"Pod", `{"spec":{"containers":[{"name":"a"}]}}`, "/spec/volumes", "/spec/containers/0/volumeMounts"},
+		{"Deployment", `{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`, "/spec/template/spec/volumes", "/spec/template/spec/containers/0/volumeMounts"},
+		{"StatefulSet", `{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`, "/spec/template/spec/volumes", "/spec/template/spec/containers/0/volumeMounts"},
+		{"DaemonSet", `{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`, "/spec/template/spec/volumes", "/spec/template/spec/containers/0/volumeMounts"},
+		{"Job", `{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`, "/spec/template/spec/volumes", "/spec/template/spec/containers/0/volumeMounts"},
+		{"CronJob", `{"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}}}`, "/spec/jobTemplate/spec/template/spec/volumes", "/spec/jobTemplate/spec/template/spec/containers/0/volumeMounts"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.kind, func(t *testing.T) {
+			tgt, err := ResolveTarget(tc.kind, []byte(tc.obj))
+			require.NoError(t, err)
+			patches := buildPatches(tgt, Config{ConfigMapName: "trust-bundle", ConfigMapKey: "trust-bundle.pem", CertFileName: "ca-certificates.crt"}, nil)
+			require.NotEmpty(t, patches)
+			// volume op present (add or ensure-array then add)
+			foundVol := false
+			for _, p := range patches {
+				if strings.HasSuffix(fmt.Sprint(p["path"]), "/volumes/-") {
+					foundVol = true
+					vol := p["value"].(map[string]interface{})
+					assert.Equal(t, "ca-certificates", vol["name"])
+					cm := vol["configMap"].(map[string]interface{})
+					assert.Equal(t, "trust-bundle", cm["name"])
+				}
+			}
+			assert.True(t, foundVol, "no volume patch for %s", tc.kind)
+			// container mount ops present: check the first mount op at the
+			// first container's path (default mounts emit two ops at that path)
+			foundMnt := false
+			for _, p := range patches {
+				if p["path"] == tc.wantMntPath+"/-" {
+					foundMnt = true
+					m := p["value"].(map[string]interface{})
+					assert.Equal(t, "ca-certificates", m["name"])
+					assert.Equal(t, "/etc/ssl/certs/", m["mountPath"])
+					break
+				}
+			}
+			assert.True(t, foundMnt, "no container mount patch for %s", tc.kind)
+		})
+	}
+}
+
+func TestBuildPatchesIdempotent(t *testing.T) {
+	obj := `{"spec":{"volumes":[{"name":"ca-certificates","configMap":{"name":"other"}}],"containers":[{"name":"a"}]}}`
+	tgt, err := ResolveTarget("Pod", []byte(obj))
+	require.NoError(t, err)
+	patches := buildPatches(tgt, Config{}, nil)
+	assert.Empty(t, patches, "existing ca-certificates volume must be a no-op")
+}
+
+func TestBuildPatchesMountOverrides(t *testing.T) {
+	tgt, _ := ResolveTarget("Pod", []byte(`{"spec":{"containers":[{"name":"a"}]}}`))
+	mounts := []nsconfig.MountPath{
+		{MountPath: "/custom/ca/"},
+		{MountPath: "/opt/app/ca.pem", SubPath: "ca-certificates.crt"},
+	}
+	patches := buildPatches(tgt, Config{}, mounts)
+
+	var got []map[string]interface{}
+	for _, p := range patches {
+		if strings.HasPrefix(fmt.Sprint(p["path"]), "/spec/containers/0/volumeMounts") {
+			if v, ok := p["value"].(map[string]interface{}); ok {
+				got = append(got, v)
+			}
+		}
+	}
+	require.Len(t, got, 2)
+	assert.Equal(t, "/custom/ca/", got[0]["mountPath"])
+	assert.NotContains(t, got[0], "subPath")
+	assert.Equal(t, "/opt/app/ca.pem", got[1]["mountPath"])
+	assert.Equal(t, "ca-certificates.crt", got[1]["subPath"])
+	for _, m := range got {
+		assert.Equal(t, true, m["readOnly"])
+	}
+}
+
+func TestBuildPatchesInitContainers(t *testing.T) {
+	tgt, _ := ResolveTarget("Pod", []byte(`{"spec":{"initContainers":[{"name":"init"}],"containers":[{"name":"a"}]}}`))
+	patches := buildPatches(tgt, Config{}, nil)
+	found := false
+	for _, p := range patches {
+		if p["path"] == "/spec/initContainers/0/volumeMounts/-" {
+			found = true
+		}
+	}
+	assert.True(t, found, "init containers must receive the mount")
+}
+
+func TestBuildPatchesEnsuresArrays(t *testing.T) {
+	// Template spec with no volumes and no containers: the volumes-array
+	// ensure op must still be emitted; container loops simply don't run.
+	tgt, err := ResolveTarget("Deployment", []byte(`{"spec":{"template":{"spec":{}}}}`))
+	require.NoError(t, err)
+	patches := buildPatches(tgt, Config{}, nil)
+	found := false
+	for _, p := range patches {
+		if p["path"] == "/spec/template/spec/volumes" && p["op"] == "add" {
+			found = true
+		}
+	}
+	assert.True(t, found, "must ensure volumes array exists before appending")
 }
