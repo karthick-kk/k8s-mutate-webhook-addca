@@ -15,6 +15,7 @@ import (
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/stats"
 	admissionv1 "k8s.io/api/admission/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestHandleMutateErrors(t *testing.T) {
@@ -65,6 +66,57 @@ func TestHandleMutateRecordsStats(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, uint64(1), eng.Total())
+}
+
+// Spec §7: a panic anywhere in the admission path must record an error event
+// and answer allow-unmodified (HTTP 200), never fail the admission request.
+func TestHandleMutateRecoversFromPanic(t *testing.T) {
+	eng := stats.NewEngine(10)
+	srv := &server{stats: eng,
+		resolver: nsconfig.ResolverFunc(func(ctx context.Context, ns string) (nsconfig.Settings, error) {
+			panic("boom")
+		})}
+
+	pod := map[string]interface{}{
+		"request": map[string]interface{}{
+			"uid": "u-panic", "name": "web", "namespace": "prod",
+			"kind": map[string]string{"kind": "Pod"},
+		},
+	}
+	body, _ := json.Marshal(pod)
+	w := httptest.NewRecorder()
+	srv.handleMutate(w, httptest.NewRequest("POST", "/mutate", bytes.NewReader(body)))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ar))
+	require.NotNil(t, ar.Response)
+	assert.True(t, ar.Response.Allowed)
+	assert.Nil(t, ar.Response.Patch, "panic path must allow unmodified")
+	assert.Equal(t, types.UID("u-panic"), ar.Response.UID)
+
+	require.Equal(t, uint64(1), eng.Total())
+	evs := eng.Recent(0, 1)
+	require.Len(t, evs, 1)
+	assert.Equal(t, "error", evs[0].Decision)
+	assert.Contains(t, evs[0].Reason, "boom")
+	assert.Equal(t, "Pod", evs[0].Kind)
+	assert.Equal(t, "web", evs[0].Name)
+	assert.Equal(t, "prod", evs[0].Namespace)
+}
+
+// No admission UID in the envelope: the panic path still answers 200, with an
+// empty body (there is no request to correlate a response with).
+func TestHandleMutatePanicWithoutUID(t *testing.T) {
+	srv := &server{stats: stats.NewEngine(10),
+		resolver: nsconfig.ResolverFunc(func(ctx context.Context, ns string) (nsconfig.Settings, error) {
+			panic("boom")
+		})}
+	w := httptest.NewRecorder()
+	srv.handleMutate(w, httptest.NewRequest("POST", "/mutate", bytes.NewReader([]byte("{}"))))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Empty(t, w.Body.String())
 }
 
 func TestHealthz(t *testing.T) {

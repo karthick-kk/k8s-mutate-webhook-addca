@@ -360,9 +360,13 @@ func TestMutateWithSettingsInjectedMeta(t *testing.T) {
 func TestMutateWithSettingsNoop(t *testing.T) {
 	body := admissionReq(t, "Pod", "p", "prod",
 		`{"metadata":{"name":"p"},"spec":{"volumes":[{"name":"ca-certificates"}],"containers":[{"name":"a"}]}}`)
-	_, _, decision, err := MutateWithSettings(body, nsconfig.Settings{Enabled: true}, Config{})
+	resp, _, decision, err := MutateWithSettings(body, nsconfig.Settings{Enabled: true}, Config{})
 	require.NoError(t, err)
 	assert.Equal(t, DecisionNoop, decision)
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(resp, &ar))
+	assert.Nil(t, ar.Response.Patch, "noop must not serialize a patch")
 }
 
 // Disabled namespaces allow unmodified (defensive — the API server's

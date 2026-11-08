@@ -44,6 +44,15 @@ func TestRecentSinceCursor(t *testing.T) {
 	assert.Equal(t, uint64(1), limited[0].Seq, "oldest-first ordering")
 }
 
+// n <= 0 must return nil/empty without panicking (a negative n would
+// otherwise slice bounds-panic when truncating the live events).
+func TestRecentClampsNonPositiveN(t *testing.T) {
+	e := NewEngine(4)
+	e.Record(Event{Kind: "Pod", Decision: "injected"})
+	assert.Nil(t, e.Recent(0, 0))
+	assert.Nil(t, e.Recent(0, -1))
+}
+
 func TestRecordAssignsDefaults(t *testing.T) {
 	e := NewEngine(5)
 	e.Record(Event{Kind: "Pod", Decision: "injected"})

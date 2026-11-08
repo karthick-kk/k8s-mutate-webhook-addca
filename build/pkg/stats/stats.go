@@ -72,8 +72,13 @@ func (e *Engine) Counters() map[string]uint64 {
 	return out
 }
 
-// Recent returns up to n events with Seq > sinceSeq, oldest first.
+// Recent returns up to n events with Seq > sinceSeq in ascending
+// (oldest-first) order — a gap-free cursor-paging contract for SSE replay.
+// For a latest-window view (last N events), call Recent(max(0, Total()-n), n).
 func (e *Engine) Recent(sinceSeq uint64, n int) []Event {
+	if n <= 0 {
+		return nil
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// Collect live (non-zero-Seq) events in ring order, then sort by Seq.
