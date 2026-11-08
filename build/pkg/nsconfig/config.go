@@ -4,6 +4,7 @@
 package nsconfig
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -129,4 +130,11 @@ func SettingsFrom(meta metav1.Object) Settings {
 		}
 	}
 	return s
+}
+
+// ResolverFunc adapts a function to the Resolver interface.
+type ResolverFunc func(ctx context.Context, namespace string) (Settings, error)
+
+func (f ResolverFunc) Settings(ctx context.Context, namespace string) (Settings, error) {
+	return f(ctx, namespace)
 }
