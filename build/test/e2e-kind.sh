@@ -57,6 +57,23 @@ create_and_wait_injected() {
 echo "==> Building webhook image $IMAGE"
 docker build -t "$IMAGE" "$REPO_ROOT/build"
 
+# The context pin below (and `kind create cluster` itself) repoints the
+# user's global kubeconfig, so capture the prior context before touching the
+# cluster and restore it when the script exits — normally or on INT/TERM.
+PRIOR_CONTEXT="$(kubectl config current-context 2>/dev/null || true)"
+restore_context() {
+  if [ -n "$PRIOR_CONTEXT" ]; then
+    echo "==> Restoring kubectl context to $PRIOR_CONTEXT"
+    kubectl config use-context "$PRIOR_CONTEXT" >/dev/null
+  else
+    echo "==> No prior kubectl context; clearing current-context"
+    kubectl config unset current-context >/dev/null
+  fi
+}
+trap restore_context EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 echo "==> Ensuring kind cluster $CLUSTER_NAME"
 if ! kind get clusters | grep -qx "$CLUSTER_NAME"; then
   kind create cluster --name "$CLUSTER_NAME"
