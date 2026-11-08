@@ -43,6 +43,10 @@ webhook:
     ## Filename to use when mounting the certificate
     certFileName: "ca-certificates.crt"
   
+  ## RBAC for the webhook's service account (namespace settings reads)
+  rbac:
+    create: true
+
   ## Namespace Selector for webhook
   ## Only pods in namespaces matching this selector will be mutated
   namespaceSelector:

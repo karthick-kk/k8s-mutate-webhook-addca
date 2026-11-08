@@ -27,9 +27,13 @@ webhooks:
     apiVersions: ["v1"]
     resources: ["pods"]
   - operations: ["CREATE"]
+    apiGroups: ["apps"]
+    apiVersions: ["v1"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+  - operations: ["CREATE"]
     apiGroups: ["batch"]
     apiVersions: ["v1"]
-    resources: ["jobs"]
+    resources: ["jobs", "cronjobs"]
   sideEffects: None
   admissionReviewVersions: ["v1", "v1beta1"]
   timeoutSeconds: 5

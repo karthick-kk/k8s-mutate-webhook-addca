@@ -21,6 +21,7 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      serviceAccountName: {{ if .Values.webhook.rbac.create }}{{ include "kubetrust.fullname" . }}{{ else }}default{{ end }}
       containers:
       - name: mutator
         image: "{{ .Values.webhook.image.repository }}:{{ .Values.webhook.image.tag }}"
