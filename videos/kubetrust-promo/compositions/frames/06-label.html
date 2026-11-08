@@ -1,0 +1,632 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "JetBrains Mono", monospace;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground (own clip, lowest track) ── */
+    .f06-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+    .f06-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    /* ── the terminal window — identical surface to frame 5 (persistent session).
+           Geometry is the handoff contract: center (960, 500), scale 1, opacity 1.
+           No entrance tween — the window is simply present at t=0. ── */
+    .f06-window {
+      position: absolute;
+      left: 340px;
+      top: 175px;
+      width: 1240px;
+      height: 650px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .f06-window,
+    .f06-window * {
+      box-sizing: border-box;
+    }
+
+    .f06-titlebar {
+      position: relative;
+      flex: 0 0 54px;
+      display: flex;
+      align-items: center;
+      padding: 0 22px;
+      border-bottom: 1.5px solid rgba(50, 108, 229, 0.14);
+    }
+    .f06-dots {
+      display: flex;
+      gap: 9px;
+    }
+    .f06-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+    }
+    .f06-dot:nth-child(1) {
+      background: rgba(50, 108, 229, 0.16);
+    }
+    .f06-dot:nth-child(2) {
+      background: rgba(50, 108, 229, 0.3);
+    }
+    .f06-dot:nth-child(3) {
+      background: rgba(50, 108, 229, 0.46);
+    }
+    .f06-win-title {
+      position: absolute;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 17px;
+      letter-spacing: 0.04em;
+      color: #9a9a9a;
+      pointer-events: none;
+    }
+
+    .f06-body {
+      flex: 1;
+      padding: 30px 40px;
+      font-size: 40px;
+      line-height: 1.4;
+      color: #111111;
+    }
+
+    /* terminal lines — frame 5's install history, static at the handoff rest state */
+    .f06-line {
+      white-space: pre;
+    }
+    .f06-ps1 {
+      color: #326ce5;
+      font-weight: 600;
+    }
+    .f06-brand-word {
+      color: #326ce5;
+      font-weight: 600;
+    }
+    .f06-caret {
+      display: inline-block; /* inline ignores width/height */
+      width: 22px;
+      height: 38px;
+      margin-left: 3px;
+      background: #111111; /* driver overrides per segment */
+      vertical-align: -6px; /* drop the block to the text baseline */
+    }
+
+    /* ── resource table (frame 5's receipt history) ── */
+    .f06-table {
+      margin-top: 34px;
+    }
+    .f06-thead {
+      display: grid;
+      grid-template-columns: 560px 180px 300px;
+      font-size: 22px;
+      line-height: 1.3;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #326ce5;
+      margin-bottom: 14px;
+    }
+    .f06-row {
+      display: grid;
+      grid-template-columns: 560px 180px 300px;
+      font-size: 38px;
+      line-height: 1.5;
+      margin-bottom: 8px;
+    }
+    .f06-name {
+      color: #111111;
+    }
+    .f06-ready {
+      color: #2450a8;
+    }
+    .f06-deployed {
+      color: #059669;
+      font-weight: 600;
+    }
+
+    /* ── the install receipt — settled state carried over from frame 5 ── */
+    .f06-complete {
+      position: relative;
+      margin-top: 34px;
+    }
+    .f06-glow {
+      position: absolute;
+      inset: -26px -36px;
+      background: radial-gradient(
+        ellipse,
+        rgba(5, 150, 105, 0.5) 0%,
+        rgba(5, 150, 105, 0.16) 48%,
+        rgba(5, 150, 105, 0) 72%
+      );
+      opacity: 0.18; /* frame 5's settled lit hold */
+      z-index: 0;
+    }
+    .f06-complete-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 38px;
+      line-height: 1.5;
+      font-weight: 600;
+      color: #059669;
+    }
+
+    /* ── the fresh prompt (frame 5's handoff line) — pre-wrap: the long label
+           command wraps to a second line exactly like a real terminal ── */
+    .f06-prompt2 {
+      margin-top: 34px;
+      white-space: pre-wrap;
+    }
+
+    /* ── docked namespace panel — center pinned at (1560, 480); origin at its
+           left edge so the dock reads as sliding out of the terminal ── */
+    .f06-panel {
+      position: absolute;
+      left: 1390px;
+      top: 330px;
+      width: 340px;
+      height: 300px;
+      background: #faf9f5;
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 14px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      transform-origin: 0% 50%;
+      will-change: transform, opacity;
+    }
+    .f06-panel-eyebrow {
+      font-family: "Space Grotesk", sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #326ce5;
+      margin-bottom: 16px;
+    }
+
+    .f06-chip {
+      position: relative;
+      height: 58px;
+      border-radius: 10px;
+      transform-origin: 50% 50%;
+      will-change: transform, opacity;
+    }
+    .f06-face {
+      position: absolute;
+      inset: 0;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+      transform-origin: 50% 50%;
+    }
+    .f06-chip-grey,
+    .f06-face-out {
+      background: rgba(17, 17, 17, 0.05);
+      border: 1.5px solid rgba(17, 17, 17, 0.12);
+    }
+    .f06-face-out {
+      z-index: 1;
+    }
+    .f06-face-in {
+      background: rgba(50, 108, 229, 0.08);
+      border: 1.5px solid rgba(50, 108, 229, 0.35);
+      z-index: 2; /* incoming rides above the outgoing fade-tail */
+      justify-content: space-between;
+      will-change: transform, opacity;
+    }
+    .f06-chip-dot {
+      flex: 0 0 auto;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #9a9a9a;
+    }
+    .f06-chip-name {
+      font-size: 24px;
+      color: #9a9a9a;
+    }
+    .f06-face-in .f06-chip-dot {
+      background: #326ce5;
+    }
+    .f06-face-in .f06-chip-name {
+      color: #326ce5;
+      font-weight: 600;
+    }
+    .f06-enabled-pill {
+      background: #326ce5;
+      color: #faf9f5;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 100px;
+      letter-spacing: 0.02em;
+    }
+
+    /* ── kubetrust webhook node — small, right of the panel ── */
+    .f06-node {
+      position: absolute;
+      left: 1788px;
+      top: 446px;
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      background: rgba(50, 108, 229, 0.06);
+      border: 1.5px solid rgba(50, 108, 229, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: 50% 50%;
+      will-change: transform, opacity;
+    }
+    .f06-node-ring {
+      position: absolute;
+      inset: -4px;
+      border: 2px solid rgba(50, 108, 229, 0.5);
+      border-radius: 50%;
+      opacity: 0; /* the ONE bounded pulse rides on this */
+      will-change: transform, opacity;
+    }
+    .f06-node-label {
+      position: absolute;
+      left: 1762px;
+      top: 524px;
+      width: 120px;
+      text-align: center;
+      font-size: 15px;
+      color: #2450a8;
+      will-change: transform, opacity;
+    }
+
+    /* ── connector: production chip → webhook node ── */
+    .f06-connector {
+      position: absolute;
+      left: 1698px;
+      top: 448px;
+      width: 104px;
+      height: 56px;
+      overflow: visible;
+      pointer-events: none;
+    }
+    .f06-conn-path {
+      fill: none;
+      stroke: rgba(50, 108, 229, 0.65);
+      stroke-width: 2.5;
+      stroke-linecap: round;
+    }
+    .f06-pulse-path {
+      fill: none;
+      stroke: #326ce5;
+      stroke-width: 4;
+      stroke-linecap: round;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="06-label"
+    data-width="1920"
+    data-height="1080"
+    data-duration="6.5"
+  >
+    <!-- track 0 · full-bleed cream ground -->
+    <div class="clip f06-bg" data-start="0" data-duration="6.5" data-track-index="0"></div>
+
+    <!-- track 1 · the persistent terminal session + docked panel -->
+    <div class="clip f06-stage" data-start="0" data-duration="6.5" data-track-index="1">
+      <!-- the SAME window as frame 5 — present at t=0, no re-entrance -->
+      <div class="f06-window" id="f06-window">
+        <div class="f06-titlebar">
+          <div class="f06-dots"><span class="f06-dot"></span><span class="f06-dot"></span><span class="f06-dot"></span></div>
+          <div class="f06-win-title">kubetrust — install</div>
+        </div>
+        <div class="f06-body">
+          <!-- install history (frame 5's rest state, static) -->
+          <div class="f06-line"><span class="f06-ps1">$</span> <span>helm install </span><span class="f06-brand-word">kubetrust</span></div>
+
+          <div class="f06-table">
+            <div class="f06-thead">
+              <span>NAME</span><span>READY</span><span>STATUS</span>
+            </div>
+            <div class="f06-row">
+              <span class="f06-name">kubetrust-webhook</span><span class="f06-ready">1/1</span><span class="f06-deployed">deployed</span>
+            </div>
+            <div class="f06-row">
+              <span class="f06-name">kubetrust-trust-manager</span><span class="f06-ready">1/1</span><span class="f06-deployed">deployed</span>
+            </div>
+          </div>
+
+          <div class="f06-complete">
+            <div class="f06-glow"></div>
+            <div class="f06-complete-inner">
+              <svg width="40" height="40" viewBox="0 0 42 42" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  d="M9 22 L18 31 L33 13"
+                  fill="none"
+                  stroke="#059669"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>deployment complete</span>
+            </div>
+          </div>
+
+          <!-- the fresh prompt from frame 5's handoff — Scene 2 types here -->
+          <div class="f06-line f06-prompt2"><span class="f06-ps1">$</span> <span id="f06-main"></span><span id="f06-brand" class="f06-brand-word"></span><span class="f06-caret" id="f06-caret2"></span></div>
+        </div>
+      </div>
+
+      <!-- Scene 3 · namespace panel docked at the terminal's right -->
+      <div class="f06-panel" id="f06-panel">
+        <div class="f06-panel-eyebrow">namespaces</div>
+        <div class="f06-chip f06-chip-grey" id="f06-chip-default">
+          <span class="f06-chip-dot"></span><span class="f06-chip-name">default</span>
+        </div>
+        <div class="f06-chip" id="f06-chip-production">
+          <div class="f06-face f06-face-out" id="f06-face-out">
+            <span class="f06-chip-dot"></span><span class="f06-chip-name">production</span>
+          </div>
+          <div class="f06-face f06-face-in" id="f06-face-in">
+            <span class="f06-chip-dot"></span><span class="f06-chip-name">production</span><span class="f06-enabled-pill">enabled</span>
+          </div>
+        </div>
+        <div class="f06-chip f06-chip-grey" id="f06-chip-staging">
+          <span class="f06-chip-dot"></span><span class="f06-chip-name">staging</span>
+        </div>
+      </div>
+
+      <!-- Scene 3 · connector draws from the chip to the webhook node -->
+      <svg class="f06-connector" viewBox="0 0 104 56" xmlns="http://www.w3.org/2000/svg">
+        <path class="f06-conn-path" id="f06-conn-path" d="M 8 22 C 42 22, 62 32, 94 32" />
+        <path class="f06-pulse-path" id="f06-pulse-path" d="M 8 22 C 42 22, 62 32, 94 32" />
+      </svg>
+
+      <!-- Scene 3 · the small kubetrust webhook node -->
+      <div class="f06-node" id="f06-node">
+        <div class="f06-node-ring" id="f06-node-ring"></div>
+        <svg width="32" height="36" viewBox="0 0 34 38" xmlns="http://www.w3.org/2000/svg">
+          <path
+            d="M17 3 L29 8 V18 C29 26 24 31 17 34 C10 31 5 26 5 18 V8 Z"
+            fill="none"
+            stroke="#326ce5"
+            stroke-width="2.5"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+      <div class="f06-node-label" id="f06-node-label">kubetrust</div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    (function () {
+      var rootEl = document.querySelector('[data-composition-id="06-label"]');
+      if (!rootEl || !window.gsap) {
+        return;
+      }
+      var q = function (s) {
+        return rootEl.querySelector(s);
+      };
+
+      window.__timelines = window.__timelines || {};
+      var tl = gsap.timeline({ paused: true });
+      window.__timelines["06-label"] = tl;
+
+      /* ── determinism constants ── */
+      var INK = "#111111";
+      var COBALT = "#326ce5";
+      var DUR = 6;
+      var TYPE_START = 0.7;
+      var SUBMIT_T = 2.6;
+      var CARET2_HIDE_T = 2.8;
+      var PANEL_T = 2.68;
+      var CHIP_T = 2.88;
+      var FLIP_T = 3.42;
+      var NODE_T = 3.95;
+      var DRAW_T = 4.15;
+      var PULSE_T = 4.85;
+      var BLINK_PERIOD = 0.7; /* cos square wave — lit at t=0, matching frame 5's handoff */
+      var TYPE_GRACE = 0.18;
+
+      /* ── SEQUENCE — baked once at build; deterministic keystroke schedule
+             (52 chars must land inside the 0.7–2.6 Scene 2 window) ── */
+      var CMD = "kubectl label namespace production kubetrust=enabled";
+      var SPLIT = 35; /* "kubectl label namespace production " | "kubetrust=enabled" */
+      var SEQ = [{ t: 0, text: "" }];
+      (function () {
+        var t = TYPE_START;
+        for (var i = 0; i < CMD.length; i++) {
+          t += 0.022 + ((i * 7) % 5) * 0.004;
+          if (CMD.charAt(i) === " ") t += 0.05;
+          SEQ.push({ t: t, text: CMD.slice(0, i + 1) });
+        }
+      })();
+      var CHANGE_TIMES = [];
+      for (var ci = 1; ci < SEQ.length; ci++) CHANGE_TIMES.push(SEQ[ci].t);
+      var BRAND_IN = SEQ[SPLIT].t; /* caret turns cobalt as the label token begins */
+
+      function entryAt(time) {
+        for (var i = SEQ.length - 1; i >= 0; i--) {
+          if (time >= SEQ[i].t) return SEQ[i];
+        }
+        return SEQ[0];
+      }
+      function isTyping(time) {
+        for (var i = 0; i < CHANGE_TIMES.length; i++) {
+          var dt = time - CHANGE_TIMES[i];
+          if (dt >= 0 && dt < TYPE_GRACE) return true;
+        }
+        return false;
+      }
+      function blinkOn(time) {
+        return Math.cos((time / BLINK_PERIOD) * Math.PI * 2) > 0;
+      }
+
+      var mainEl = q("#f06-main");
+      var brandEl = q("#f06-brand");
+      var caret2 = q("#f06-caret2");
+      var chips = rootEl.querySelectorAll(".f06-chip");
+
+      /* ── driver: one linear pass; every write is a pure function of t (seek-safe) ── */
+      var drv = { t: 0 };
+      tl.to(
+        drv,
+        {
+          t: DUR,
+          duration: DUR,
+          ease: "none",
+          onUpdate: function () {
+            var t = drv.t;
+            var e = entryAt(t);
+            mainEl.textContent = e.text.slice(0, SPLIT);
+            brandEl.textContent = e.text.slice(SPLIT);
+            caret2.style.background = t >= BRAND_IN ? COBALT : INK;
+            caret2.style.opacity =
+              t >= CARET2_HIDE_T ? "0" : isTyping(t) ? "1" : blinkOn(t) ? "1" : "0";
+          },
+        },
+        0
+      );
+
+      /* ── Scene 1 (0.0–0.7) · the session simply persists — no re-entrance;
+             only the caret blinks on the fresh prompt (driver gate) ── */
+
+      /* ── Scene 2 (0.7–2.6) · "kubectl label namespace production kubetrust=enabled"
+             types character-by-character behind the caret — carried by the driver ── */
+
+      /* ── Scene 3 (2.6–4.2) · submit fires (enter flick, caret retires), then the
+             machine answers: the namespace panel docks, chips pop in grey ── */
+      tl.to(caret2, { y: 7, duration: 0.08, ease: "power2.in" }, SUBMIT_T);
+      tl.to(caret2, { y: 0, duration: 0.12, ease: "power2.out" }, SUBMIT_T + 0.08);
+
+      tl.fromTo(
+        "#f06-panel",
+        { scale: 0.7, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.45, ease: "power3.out" },
+        PANEL_T
+      );
+      chips.forEach(function (chip, i) {
+        tl.fromTo(
+          chip,
+          { scale: 0, opacity: 0, y: 10 },
+          { scale: 1, opacity: 1, y: 0, duration: 0.35, ease: "power3.out" },
+          CHIP_T + i * 0.06
+        );
+      });
+
+      /* ── the production chip flips grey → cobalt "enabled": scale-swap
+             (outgoing shrinks+fades power2.in; incoming pops back.out above it) ── */
+      tl.to(
+        "#f06-face-out",
+        { scale: 0.72, opacity: 0, duration: 0.3, ease: "power2.in" },
+        FLIP_T
+      );
+      tl.fromTo(
+        "#f06-face-in",
+        { scale: 0.72, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(1.4)" },
+        FLIP_T + 0.3 - 0.12
+      );
+      tl.set("#f06-face-out", { display: "none" }, FLIP_T + 0.32);
+
+      /* ── the webhook node wakes, then the connector draws chip → node ── */
+      tl.fromTo(
+        "#f06-node",
+        { scale: 0, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.35, ease: "power3.out" },
+        NODE_T
+      );
+      tl.fromTo(
+        "#f06-node-label",
+        { opacity: 0, y: 6 },
+        { opacity: 1, y: 0, duration: 0.35, ease: "power2.out" },
+        NODE_T + 0.08
+      );
+
+      var connPath = q("#f06-conn-path");
+      if (connPath && connPath.getTotalLength) {
+        var len = connPath.getTotalLength() * 1.05;
+        connPath.style.strokeDasharray = String(len);
+        connPath.style.strokeDashoffset = String(len);
+        tl.to(
+          connPath,
+          { strokeDashoffset: 0, duration: 0.4, ease: "power2.out" },
+          DRAW_T
+        );
+      }
+
+      /* ── Scene 4 (4.2–6.0) · hold — then the connector gives ONE bounded pulse:
+             a single light sweep travels the line and lands on the node ring ── */
+      var pulsePath = q("#f06-pulse-path");
+      if (pulsePath && pulsePath.getTotalLength) {
+        var plen = pulsePath.getTotalLength();
+        pulsePath.style.strokeDasharray = "26 " + plen;
+        pulsePath.style.strokeDashoffset = "26";
+        tl.to(
+          pulsePath,
+          { strokeDashoffset: -plen, duration: 0.55, ease: "power1.inOut" },
+          PULSE_T
+        );
+      }
+      tl.fromTo(
+        "#f06-node-ring",
+        { scale: 0.55, opacity: 0.5 },
+        { scale: 1.6, opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false },
+        PULSE_T + 0.1
+      );
+
+      /* 5.45–6.0 · hold — panel, chip and connector read; handoff keeps the
+         window pose untouched and the docked panel open */
+    })();
+  </script>
+</template>

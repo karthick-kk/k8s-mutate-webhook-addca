@@ -1,0 +1,339 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_700.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter";
+      src: url("assets/fonts/Inter_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "Space Grotesk", "Inter", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── track 0 · full-bleed warm cream ground ── */
+    .hook01-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+
+    /* ── track 1 · pod grid (drawn background, dim behind type) ── */
+    .hook01-grid-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    /* grid region stays inside the caption keep-out: 64px → 856px (cutoff 896) */
+    .hook01-podgrid {
+      position: absolute;
+      left: 80px;
+      top: 64px;
+      width: 1760px;
+      height: 792px;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      grid-template-rows: repeat(6, 1fr);
+      gap: 16px;
+      perspective: 1400px;
+    }
+    .hook01-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 10px;
+      overflow: hidden;
+      opacity: 0; /* pre-entrance state; the timeline owns every visible state */
+      will-change: transform, opacity;
+    }
+    .hook01-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: rgba(50, 108, 229, 0.55);
+    }
+    .hook01-lbl {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 400;
+      font-size: 10.5px;
+      letter-spacing: 0.02em;
+      color: #2450a8;
+      white-space: nowrap;
+    }
+
+    /* ── track 2 · badge + headline beats (centered hero template) ── */
+    .hook01-stage {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      perspective: 1200px; /* gives the badge snap-rotate real 3D */
+    }
+
+    /* gold CA certificate chip — centered without transforms (margin auto) */
+    .hook01-badge {
+      position: absolute;
+      left: 0;
+      right: 0;
+      margin: 0 auto;
+      top: 266px;
+      width: 94px;
+      height: 94px;
+      border-radius: 14px;
+      background: #e2ac3f;
+      border: 1.5px solid #b08420;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+    }
+    .hook01-badge-ring {
+      position: absolute;
+      inset: 5px;
+      border-radius: 10px;
+      border: 2px solid rgba(17, 17, 17, 0.65);
+    }
+    .hook01-badge-ca {
+      font-weight: 700;
+      font-size: 36px;
+      line-height: 1;
+      letter-spacing: 0.01em;
+      color: #111111;
+    }
+
+    /* headline beats — one line each, dead-center, swapped by hard cut.
+       Centered via left/right 0 + text-align (no CSS transform: GSAP owns transform here). */
+    .hook01-beat {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 432px;
+      text-align: center;
+      white-space: nowrap;
+      font-weight: 700;
+      font-size: 6.1cqw; /* ~117px — hero, ≥ 3× the badge footprint */
+      line-height: 1.06;
+      letter-spacing: -0.02em;
+      color: #111111;
+      will-change: transform, opacity, visibility;
+    }
+    .hook01-beat2,
+    .hook01-beat3 {
+      opacity: 0;
+      visibility: hidden; /* revealed by hard-cut tl.set at their beat cue */
+    }
+    /* depth layer 2 — hard-offset cobalt echo behind the near-black face */
+    .hook01-main {
+      position: relative;
+    }
+    .hook01-kw {
+      position: relative;
+      display: inline-block;
+    }
+    /* red pain accent — drawn left→right under "rotated." (fromTo owns scaleX) */
+    .hook01-ul {
+      position: absolute;
+      left: 1%;
+      right: 1%;
+      bottom: -0.95cqw;
+      height: 7px;
+      border-radius: 4px;
+      background: #dc2626;
+      transform-origin: left center;
+      will-change: transform;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="01-hook"
+    data-width="1920"
+    data-height="1080"
+    data-duration="6.3"
+  >
+    <!-- track 0 · cream ground -->
+    <div class="clip hook01-bg" data-start="0" data-duration="6.3" data-track-index="0"></div>
+
+    <!-- track 1 · pod grid background -->
+    <div class="clip hook01-grid-layer" data-start="0" data-duration="6.3" data-track-index="1">
+      <div class="hook01-podgrid" id="hook01-podgrid"></div>
+    </div>
+
+    <!-- track 2 · CA badge + kinetic type beats -->
+    <div class="clip hook01-stage" data-start="0" data-duration="6.3" data-track-index="2">
+      <div class="hook01-badge" id="hook01-badge">
+        <div class="hook01-badge-ring"></div>
+        <div class="hook01-badge-ca">CA</div>
+      </div>
+
+      <!-- beat 1 · lands via hard-cut flash-in at t=0 (hero visible immediately) -->
+      <div class="hook01-beat hook01-beat1" id="hook01-beat1">
+        <div class="hook01-main">Your CA just <span class="hook01-kw">rotated.<span class="hook01-ul" id="hook01-ul"></span></span></div>
+      </div>
+
+      <!-- beat 2 · slam-swaps in at 2.0s while the rebuild ripple crosses the grid -->
+      <div class="hook01-beat hook01-beat2" id="hook01-beat2">
+        <div class="hook01-main">Now rebuild every image</div>
+      </div>
+
+      <!-- beat 3 · hard-cuts in at 3.8s while the pod rows tip flat -->
+      <div class="hook01-beat hook01-beat3" id="hook01-beat3">
+        <div class="hook01-main">and restart every pod.</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // ── deterministic pod grid: 12 × 6 tiles, pod names from index (no randomness) ──
+    const grid = document.getElementById("hook01-podgrid");
+    const tiles = [];
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 12; c++) {
+        const tile = document.createElement("div");
+        tile.className = "hook01-tile";
+        const dot = document.createElement("div");
+        dot.className = "hook01-dot";
+        const lbl = document.createElement("div");
+        lbl.className = "hook01-lbl";
+        tile.appendChild(dot);
+        tile.appendChild(lbl);
+        grid.appendChild(tile);
+        // ring index = Chebyshev distance from the grid center — drives the ripple
+        const ring = Math.max(Math.abs(c - 5.5), Math.abs(r - 2.5));
+        tiles.push({ tile, dot, lbl, ring, c, r });
+      }
+    }
+
+    // ── Scene 1 (0.0–2.0) · beat 1 lands alone; badge snap-rotates 90°→rest ──
+    // hard-cut flash-in: the line is simply ON at frame 0 (no fade) — hero visible at t=0
+    tl.fromTo(
+      "#hook01-badge",
+      { rotationY: 90, scale: 1.18 },
+      { rotationY: 0, scale: 1, duration: 0.6, ease: "back.out(1.6)" },
+      0.06
+    );
+
+    // late in the beat the grid lattice assembles behind the type, ring-by-ring
+    // out from center (dim 35% — the type owns the frame)
+    tiles.forEach(({ tile, ring }) => {
+      tl.fromTo(
+        tile,
+        { opacity: 0, scale: 0.72 },
+        { opacity: 0.35, scale: 1, duration: 0.45, ease: "back.out(1.7)" },
+        1.12 + ring * 0.055
+      );
+    });
+
+    // red pain accent draws left→right under the key word before the cut
+    tl.fromTo(
+      "#hook01-ul",
+      { scaleX: 0 },
+      { scaleX: 1, duration: 0.45, ease: "power2.out" },
+      1.48
+    );
+
+    // ── Scene 2 (2.0–3.8) · beat 2 slam-swaps in place (hard cut + scale-drop
+    // settle) as the rebuild ripple flips the grid tile-by-tile from center ──
+    tl.set("#hook01-beat1", { autoAlpha: 0 }, 2.0);
+    tl.set("#hook01-beat2", { autoAlpha: 1 }, 2.0);
+    tl.fromTo(
+      "#hook01-beat2",
+      { scale: 1.08 },
+      { scale: 1, duration: 0.32, ease: "power3.out", immediateRender: false },
+      2.0
+    );
+
+    tiles.forEach(({ tile, dot, lbl, ring }) => {
+      const tFlip = 2.02 + ring * 0.062;
+      // the tile flips to its red alert state exactly as the wave passes
+      tl.set(
+        tile,
+        { backgroundColor: "rgba(220,38,38,0.07)", borderColor: "rgba(220,38,38,0.5)" },
+        tFlip
+      );
+      tl.set(dot, { backgroundColor: "#dc2626" }, tFlip);
+      tl.set(lbl, { backgroundColor: "rgba(220,38,38,0.55)" }, tFlip);
+      // one-shot surge: flash bright, settle back to the 35% dim
+      tl.fromTo(
+        tile,
+        { opacity: 0.92, scale: 1.14 },
+        { opacity: 0.35, scale: 1, duration: 0.55, ease: "power2.out", immediateRender: false },
+        tFlip
+      );
+    });
+
+    // ── Scene 3 (3.8–5.2) · beat 3 hard-cuts in; rows tip flat like dominoes ──
+    tl.set("#hook01-beat2", { autoAlpha: 0 }, 3.8);
+    tl.set("#hook01-beat3", { autoAlpha: 1 }, 3.8);
+    tl.fromTo(
+      "#hook01-beat3",
+      { scale: 1.1 },
+      { scale: 1, duration: 0.34, ease: "back.out(1.4)", immediateRender: false },
+      3.8
+    );
+
+    tiles.forEach(({ tile, c, r }) => {
+      // fall away flat: rotateX about the bottom edge, sweeping left→right
+      tl.fromTo(
+        tile,
+        { rotationX: 0, opacity: 0.35 },
+        {
+          rotationX: 84,
+          opacity: 0.18,
+          duration: 0.42,
+          ease: "power2.in",
+          immediateRender: false,
+          transformOrigin: "50% 100%",
+        },
+        3.86 + c * 0.05 + r * 0.012
+      );
+    });
+
+    // ── Scene 4 (5.2–5.7) · hold — red grid dim, line still; badge jitter only ──
+    tl.to("#hook01-badge", { rotationZ: 1.3, duration: 0.1, ease: "sine.inOut" }, 5.22);
+    tl.to("#hook01-badge", { rotationZ: -1.0, duration: 0.12, ease: "sine.inOut" }, 5.32);
+    tl.to("#hook01-badge", { rotationZ: 0.6, duration: 0.12, ease: "sine.inOut" }, 5.44);
+    tl.to("#hook01-badge", { rotationZ: 0, duration: 0.12, ease: "sine.inOut" }, 5.56);
+
+    window.__timelines["01-hook"] = tl;
+  </script>
+</template>

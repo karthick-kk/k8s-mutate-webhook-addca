@@ -1,0 +1,31 @@
+kubetrust — Kubernetes Mutating Webhook for Automatic CA Certificate Injection
+
+Overview
+kubetrust is a Kubernetes mutating admission webhook that automatically injects CA
+certificates into pods running in labeled namespaces. It integrates with cert-manager's
+trust-manager to consolidate system CAs and custom CA certificates into a single trust
+bundle, then mounts that bundle into application pods at runtime.
+
+Key Features
+- Runtime Configuration - No hardcoded certificates, fully configurable via Helm
+- Zero-Downtime CA Updates - Update CA certificates without rebuilding images or downtime
+- Automatic Certificate Generation - Helm hooks generate webhook TLS certificates
+- Custom CA Support - Easily inject your organization's CA certificates
+- trust-manager Integration - Automatically installed as a subchart for CA bundle management
+- Namespace-Based Injection - Control which namespaces receive CA certificates via labels
+- Single Image - One container image works across all deployments
+- Production Ready - High availability support, documented best practices
+
+Architecture
+1. Storing CAs: Custom CA certificates are stored in Kubernetes Secrets
+2. Bundling: trust-manager's Bundle CRD combines custom CAs with system CAs into a ConfigMap
+3. Injecting: The webhook automatically mounts this ConfigMap into pods in labeled namespaces
+
+Quick Start (sample deployment)
+  cd chart && helm dependency update
+  helm install kubetrust . -n kubetrust-system --create-namespace
+  kubectl label namespace default kubetrust=enabled
+  kubectl run test-nginx --image=nginx -n default
+  kubectl exec test-nginx -- ls -la /etc/ssl/certs/
+
+Prereqs: Kubernetes 1.19+, Helm 3.0+, container registry.

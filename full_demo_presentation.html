@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kubetrust - Complete Demo Presentation</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap"
+        rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .presentation-container {
+            width: 100%;
+            height: 100vh;
+            position: relative;
+        }
+
+        .slide {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 4rem;
+            opacity: 0;
+            transform: translateX(100%);
+            transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .slide.active {
+            opacity: 1;
+            transform: translateX(0);
+            z-index: 10;
+        }
+
+        .slide.prev {
+            opacity: 0;
+            transform: translateX(-100%);
+        }
+
+        /* Scene Badge */
+        .scene-badge {
+            position: absolute;
+            top: 3rem;
+            left: 3rem;
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 30px;
+            padding: 0.5rem 1.5rem;
+            color: white;
+            font-size: 0.9rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+
+        /* Scene 1: The Problem */
+        .slide-1,
+        .slide-2 {
+            background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 100%);
+        }
+
+        .problem-container {
+            text-align: center;
+            max-width: 1100px;
+        }
+
+        .problem-title {
+            font-size: 4.5rem;
+            font-weight: 800;
+            color: #fef2f2;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease-out;
+            line-height: 1.2;
+        }
+
+        .problem-subtitle {
+            font-size: 1.8rem;
+            color: #fecaca;
+            font-weight: 400;
+            margin-bottom: 3rem;
+            animation: fadeInUp 1s ease-out;
+        }
+
+        .error-box {
+            background: rgba(0, 0, 0, 0.4);
+            border: 2px solid #ef4444;
+            border-radius: 16px;
+            padding: 2rem;
+            margin: 2rem auto;
+            max-width: 900px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.2rem;
+            color: #fca5a5;
+            text-align: left;
+            animation: fadeInUp 1.2s ease-out;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .error-icon {
+            font-size: 3rem;
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .pain-points {
+            list-style: none;
+            text-align: left;
+            margin: 2rem auto;
+            max-width: 800px;
+        }
+
+        .pain-points li {
+            background: rgba(0, 0, 0, 0.3);
+            border-left: 4px solid #fca5a5;
+            padding: 1.5rem 2rem;
+            margin: 1rem 0;
+            font-size: 1.3rem;
+            color: #fef2f2;
+            border-radius: 8px;
+            animation: slideInLeft 0.6s ease-out forwards;
+            opacity: 0;
+        }
+
+        .pain-points li:nth-child(1) {
+            animation-delay: 0.2s;
+        }
+
+        .pain-points li:nth-child(2) {
+            animation-delay: 0.4s;
+        }
+
+        .pain-points li:nth-child(3) {
+            animation-delay: 0.6s;
+        }
+
+        /* Scene 2: Introducing Kubetrust */
+        .slide-3 {
+            background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+        }
+
+        .title-container {
+            text-align: center;
+            animation: fadeInUp 1s ease-out;
+        }
+
+        .kubetrust-logo {
+            font-size: 7rem;
+            font-weight: 900;
+            background: linear-gradient(135deg, #60a5fa 0%, #93c5fd 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 1.5rem;
+            text-shadow: 0 0 80px rgba(96, 165, 250, 0.5);
+        }
+
+        .subtitle {
+            font-size: 2rem;
+            color: #e0f2fe;
+            font-weight: 300;
+            letter-spacing: 0.05em;
+        }
+
+        /* Scene 2: Features */
+        .slide-4 {
+            background: linear-gradient(135deg, #064e3b 0%, #059669 100%);
+        }
+
+        .features-container {
+            max-width: 1000px;
+            width: 100%;
+        }
+
+        .features-title {
+            font-size: 3.5rem;
+            font-weight: 700;
+            color: #d1fae5;
+            margin-bottom: 3rem;
+            text-align: center;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .features-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .feature-item {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 16px;
+            padding: 2rem 2.5rem;
+            font-size: 1.9rem;
+            color: #f0fdf4;
+            font-weight: 500;
+            transform: translateX(-50px);
+            opacity: 0;
+            animation: slideInLeft 0.6s ease-out forwards;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s ease;
+        }
+
+        .feature-item:hover {
+            transform: translateX(10px) scale(1.02);
+            background: rgba(255, 255, 255, 0.18);
+            box-shadow: 0 15px 50px rgba(0, 0, 0, 0.4);
+        }
+
+        .feature-item:nth-child(1) {
+            animation-delay: 0.1s;
+        }
+
+        .feature-item:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+
+        .feature-item:nth-child(3) {
+            animation-delay: 0.3s;
+        }
+
+        .feature-item:nth-child(4) {
+            animation-delay: 0.4s;
+        }
+
+        .feature-icon {
+            display: inline-block;
+            width: 32px;
+            height: 32px;
+            margin-right: 1.2rem;
+            background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%);
+            border-radius: 50%;
+            vertical-align: middle;
+        }
+
+        /* Scene 2: Architecture */
+        .slide-5 {
+            background: linear-gradient(135deg, #4c1d95 0%, #7c3aed 100%);
+        }
+
+        .architecture-container {
+            max-width: 1300px;
+            width: 100%;
+            text-align: center;
+        }
+
+        .architecture-title {
+            font-size: 3.5rem;
+            font-weight: 700;
+            color: #ede9fe;
+            margin-bottom: 1.5rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .flow-description {
+            font-size: 1.6rem;
+            color: #ddd6fe;
+            margin-bottom: 2rem;
+            font-weight: 500;
+            animation: fadeInUp 1s ease-out;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .architecture-diagram {
+            background: rgba(255, 255, 255, 0.97);
+            border-radius: 24px;
+            padding: 2rem;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            animation: zoomIn 1s ease-out;
+            max-height: 58vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .architecture-diagram img {
+            max-width: 100%;
+            max-height: 54vh;
+            object-fit: contain;
+            border-radius: 12px;
+        }
+
+        /* Scene 3: Demo Setup */
+        .slide-6 {
+            background: linear-gradient(135deg, #0c4a6e 0%, #0284c7 100%);
+        }
+
+        .setup-container {
+            max-width: 1100px;
+            text-align: center;
+        }
+
+        .setup-title {
+            font-size: 3.8rem;
+            font-weight: 700;
+            color: #e0f2fe;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .setup-steps {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+            margin-top: 3rem;
+        }
+
+        .setup-step {
+            background: rgba(255, 255, 255, 0.12);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            border-radius: 20px;
+            padding: 2.5rem;
+            animation: fadeInUp 1s ease-out;
+            transition: all 0.3s ease;
+        }
+
+        .setup-step:hover {
+            transform: translateY(-10px);
+            background: rgba(255, 255, 255, 0.18);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+        }
+
+        .setup-step:nth-child(1) {
+            animation-delay: 0.2s;
+        }
+
+        .setup-step:nth-child(2) {
+            animation-delay: 0.4s;
+        }
+
+        .step-number {
+            font-size: 3rem;
+            font-weight: 900;
+            color: #7dd3fc;
+            margin-bottom: 1rem;
+        }
+
+        .step-title {
+            font-size: 1.8rem;
+            font-weight: 600;
+            color: #e0f2fe;
+            margin-bottom: 1rem;
+        }
+
+        .step-command {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 12px;
+            padding: 1.2rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            color: #7dd3fc;
+            margin-top: 1rem;
+        }
+
+        /* Scene 4: Before State */
+        .slide-7 {
+            background: linear-gradient(135deg, #831843 0%, #db2777 100%);
+        }
+
+        .before-container {
+            max-width: 1000px;
+            text-align: center;
+        }
+
+        .before-title {
+            font-size: 4rem;
+            font-weight: 700;
+            color: #fce7f3;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .status-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 1rem;
+            background: rgba(0, 0, 0, 0.4);
+            border: 2px solid #f9a8d4;
+            border-radius: 50px;
+            padding: 1rem 2rem;
+            font-size: 1.5rem;
+            color: #fce7f3;
+            font-weight: 600;
+            margin-bottom: 2rem;
+            animation: fadeInUp 1s ease-out;
+        }
+
+        .status-icon {
+            width: 30px;
+            height: 30px;
+            background: #f43f5e;
+            border-radius: 50%;
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        /* Scene 5: The Fix */
+        .slide-8 {
+            background: linear-gradient(135deg, #065f46 0%, #10b981 100%);
+        }
+
+        .fix-container {
+            max-width: 1100px;
+            text-align: center;
+        }
+
+        .fix-title {
+            font-size: 4rem;
+            font-weight: 700;
+            color: #d1fae5;
+            margin-bottom: 2.5rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .fix-steps {
+            list-style: none;
+            text-align: left;
+            margin: 2rem auto;
+        }
+
+        .fix-step {
+            background: rgba(255, 255, 255, 0.12);
+            backdrop-filter: blur(10px);
+            border-left: 6px solid #6ee7b7;
+            border-radius: 12px;
+            padding: 2rem 2.5rem;
+            margin: 1.5rem 0;
+            animation: slideInLeft 0.6s ease-out forwards;
+            opacity: 0;
+        }
+
+        .fix-step:nth-child(1) {
+            animation-delay: 0.2s;
+        }
+
+        .fix-step:nth-child(2) {
+            animation-delay: 0.4s;
+        }
+
+        .fix-step:nth-child(3) {
+            animation-delay: 0.6s;
+        }
+
+        .fix-step-number {
+            font-size: 1.2rem;
+            color: #6ee7b7;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .fix-step-desc {
+            font-size: 1.5rem;
+            color: #f0fdf4;
+            margin-bottom: 1rem;
+        }
+
+        .fix-command {
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 10px;
+            padding: 1rem 1.5rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.1rem;
+            color: #6ee7b7;
+        }
+
+        /* Scene 6: Verification */
+        .slide-9 {
+            background: linear-gradient(135deg, #166534 0%, #22c55e 100%);
+        }
+
+        .verify-container {
+            max-width: 1000px;
+            text-align: center;
+        }
+
+        .verify-title {
+            font-size: 4.5rem;
+            font-weight: 700;
+            color: #dcfce7;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .success-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 1.5rem;
+            background: rgba(255, 255, 255, 0.15);
+            border: 3px solid #86efac;
+            border-radius: 50px;
+            padding: 1.5rem 3rem;
+            font-size: 2rem;
+            color: #dcfce7;
+            font-weight: 700;
+            margin-bottom: 3rem;
+            animation: zoomIn 1s ease-out;
+        }
+
+        .success-icon {
+            width: 50px;
+            height: 50px;
+            background: #22c55e;
+            border-radius: 50%;
+            position: relative;
+        }
+
+        .success-icon::after {
+            content: "✓";
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 2rem;
+            font-weight: 900;
+        }
+
+        .verify-points {
+            list-style: none;
+            text-align: left;
+        }
+
+        .verify-point {
+            background: rgba(255, 255, 255, 0.1);
+            border-left: 5px solid #86efac;
+            padding: 1.8rem 2.5rem;
+            margin: 1.5rem 0;
+            font-size: 1.6rem;
+            color: #f0fdf4;
+            border-radius: 10px;
+            animation: slideInLeft 0.6s ease-out forwards;
+            opacity: 0;
+        }
+
+        .verify-point:nth-child(1) {
+            animation-delay: 0.3s;
+        }
+
+        .verify-point:nth-child(2) {
+            animation-delay: 0.5s;
+        }
+
+        .verify-point:nth-child(3) {
+            animation-delay: 0.7s;
+        }
+
+        /* Scene 7: Conclusion */
+        .slide-10 {
+            background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);
+        }
+
+        .conclusion-container {
+            text-align: center;
+            max-width: 1000px;
+        }
+
+        .conclusion-title {
+            font-size: 5rem;
+            font-weight: 900;
+            color: #dbeafe;
+            margin-bottom: 2rem;
+            animation: fadeInUp 0.8s ease-out;
+        }
+
+        .github-link {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 20px;
+            padding: 1.5rem 3rem;
+            font-size: 1.8rem;
+            color: #dbeafe;
+            font-weight: 600;
+            margin: 2rem 0;
+            display: inline-block;
+            animation: fadeInUp 1s ease-out;
+            transition: all 0.3s ease;
+        }
+
+        .github-link:hover {
+            background: rgba(255, 255, 255, 0.25);
+            transform: scale(1.05);
+        }
+
+        .cta-section {
+            margin-top: 4rem;
+            animation: fadeInUp 1.2s ease-out;
+        }
+
+        .cta-text {
+            font-size: 2.5rem;
+            color: #bfdbfe;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+        }
+
+        .social-icons {
+            display: flex;
+            gap: 2rem;
+            justify-content: center;
+            margin-top: 2rem;
+        }
+
+        .social-icon {
+            width: 80px;
+            height: 80px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            color: white;
+            transition: all 0.3s ease;
+            animation: fadeInUp 1.4s ease-out;
+        }
+
+        .social-icon:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: scale(1.2);
+        }
+
+        /* Navigation */
+        .nav-controls {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 1rem;
+            z-index: 100;
+        }
+
+        .nav-button {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            color: white;
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .nav-button:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.35);
+            transform: scale(1.1);
+        }
+
+        .nav-button:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+        }
+
+        .slide-indicator {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 30px;
+            padding: 0.75rem 1.5rem;
+            color: white;
+            font-size: 1.2rem;
+            font-weight: 600;
+            z-index: 100;
+        }
+
+        .keyboard-hint {
+            position: fixed;
+            top: 2rem;
+            right: 2rem;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            padding: 0.75rem 1.25rem;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 0.9rem;
+            z-index: 100;
+        }
+
+        /* Animations */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(40px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes slideInLeft {
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes zoomIn {
+            from {
+                opacity: 0;
+                transform: scale(0.8);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+                transform: scale(1);
+            }
+
+            50% {
+                opacity: 0.6;
+                transform: scale(1.1);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="presentation-container">
+        <!-- Scene 1: Problem - Slide 1 -->
+        <div class="slide slide-1 active">
+            <div class="scene-badge">The Problem</div>
+            <div class="problem-container">
+                <h1 class="problem-title">The Certificate Trust<br>Headache in Kubernetes</h1>
+                <div class="error-box">
+                    <span class="error-icon">⚠️</span>
+                    <code>curl: (60) SSL certificate problem: self signed certificate in certificate chain</code>
+                </div>
+                <p class="problem-subtitle">Sound familiar? You're not alone.</p>
+            </div>
+        </div>
+
+        <div class="slide slide-1 active">
+            <div class="scene-badge">The Problem</div>
+            <div class="problem-container">
+                <h1 class="problem-title">The Certificate Trust<br>Headache in Kubernetes</h1>
+                <div class="error-box">
+                    <span class="error-icon">⚠️</span>
+                    <code>tls: failed to verify certificate: x509: certificate signed by unknown authority</code>
+                </div>
+                <p class="problem-subtitle">Sound familiar? You're not alone.</p>
+            </div>
+        </div>
+
+        <!-- Scene 1: Problem - Slide 2 -->
+        <div class="slide slide-2">
+            <div class="scene-badge">The Problem</div>
+            <div class="problem-container">
+                <h2 class="problem-title" style="font-size: 3.5rem;">The Old Way</h2>
+                <ul class="pain-points">
+                    <li>🔧 Bake CA certificates into every container image</li>
+                    <li>📦 Manually mount certificates into every pod</li>
+                    <li>🔄 Rebuild all images when CA rotates</li>
+                </ul>
+                <p class="problem-subtitle" style="margin-top: 3rem;">It's tedious, hard to maintain, and error-prone.
+                </p>
+            </div>
+        </div>
+
+        <!-- Scene 2: Introducing Kubetrust - Title -->
+        <div class="slide slide-3">
+            <div class="scene-badge">Introducing Kubetrust</div>
+            <div class="title-container"
+                style="display: flex; align-items: center; justify-content: center; gap: 20px;">
+                <img src="images/logo.svg" alt="Kubetrust Logo" style="height: 150px;">
+                <div class="kubetrust-logo" style="margin-bottom: 0;">Kubetrust</div>
+            </div>
+            <div class="subtitle">Automate Kubernetes Trust</div>
+        </div>
+
+        <!-- Scene 2: Features -->
+        <div class="slide slide-4">
+            <div class="scene-badge">How It Works</div>
+            <div class="features-container">
+                <h2 class="features-title">Key Features</h2>
+                <ul class="features-list">
+                    <li class="feature-item">
+                        <span class="feature-icon"></span>
+                        Mutating Admission Webhook
+                    </li>
+                    <li class="feature-item">
+                        <span class="feature-icon"></span>
+                        Injects CA bundles automatically
+                    </li>
+                    <li class="feature-item">
+                        <span class="feature-icon"></span>
+                        Zero code changes required
+                    </li>
+                    <li class="feature-item">
+                        <span class="feature-icon"></span>
+                        Powered by cert-manager's trust-manager
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Scene 2: Architecture -->
+        <div class="slide slide-5">
+            <div class="scene-badge">Architecture</div>
+            <div class="architecture-container">
+                <h2 class="architecture-title">Architecture Flow</h2>
+                <p class="flow-description">Secret → trust-manager → ConfigMap → Webhook → Pod</p>
+                <div class="architecture-diagram">
+                    <img src="images/architecture.svg" alt="Kubetrust Architecture Diagram">
+                </div>
+            </div>
+        </div>
+
+        <!-- Scene 3: Demo Setup -->
+        <div class="slide slide-6">
+            <div class="scene-badge">Demo Setup</div>
+            <div class="setup-container">
+                <h2 class="setup-title">Let's See It In Action</h2>
+                <p class="subtitle" style="margin-bottom: 2rem;">Local k3d cluster demonstration</p>
+                <div class="setup-steps">
+                    <div class="setup-step">
+                        <div class="step-number">1</div>
+                        <div class="step-title">Create Cluster</div>
+                        <div class="step-command">k3d cluster create test</div>
+                    </div>
+                    <div class="setup-step">
+                        <div class="step-number">2</div>
+                        <div class="step-title">Install Kubetrust</div>
+                        <div class="step-command">helm install kubetrust</div>
+                    </div>
+                </div>
+                <p class="subtitle" style="margin-top: 3rem; font-size: 1.4rem;">
+                    ✓ Configure authentik as IAM provider for gitea<br>
+                    ✓ Client gitea pod trying to connect to authentik
+                </p>
+            </div>
+        </div>
+
+        <!-- Scene 4: Before State -->
+        <div class="slide slide-7">
+            <div class="scene-badge">The "Before" State</div>
+            <div class="before-container">
+                <h2 class="before-title">Connection Failed ❌</h2>
+                <div class="status-indicator">
+                    <div class="status-icon"></div>
+                    <span>SSL Certificate Problem</span>
+                </div>
+                <div class="error-box" style="max-width: 850px; margin: 2rem auto;">
+                    <code
+                        style="color: #fca5a5;">$ kubectl exec -it deploy/gitea -n gitea --container gitea -- curl https://authentik.company/application/o/gitea/.well-known/openid-configuration</code><br><br>
+                    <code
+                        style="color: #f87171;">curl: (60) SSL certificate problem: unable to get local issuer certificate</code>
+                </div>
+                <p class="problem-subtitle" style="color: #fce7f3; margin-top: 2rem;">
+                    The pod doesn't trust our private CA.<br>
+                    In the old days, we'd rebuild the image...
+                </p>
+            </div>
+        </div>
+
+        <!-- Scene 5: The Fix -->
+        <div class="slide slide-8">
+            <div class="scene-badge">The Fix with Kubetrust</div>
+            <div class="fix-container">
+                <h2 class="fix-title">Applying the Fix</h2>
+                <ul class="fix-steps">
+                    <li class="fix-step">
+                        <div class="fix-step-number">STEP 1</div>
+                        <div class="fix-step-desc">Label the namespace to enable Kubetrust</div>
+                        <div class="fix-command">kubectl label namespace test kubetrust=enabled</div>
+                    </li>
+                    <li class="fix-step">
+                        <div class="fix-step-number">STEP 2</div>
+                        <div class="fix-step-desc">Restart the deployment to apply changes</div>
+                        <div class="fix-command">kubectl rollout restart deployment gitea -n gitea</div>
+                    </li>
+                    <li class="fix-step">
+                        <div class="fix-step-number">STEP 3</div>
+                        <div class="fix-step-desc">Webhook intercepts and injects trust bundle</div>
+                        <div class="fix-command">✓ Trust bundle automatically mounted</div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Scene 6: Verification -->
+        <div class="slide slide-9">
+            <div class="scene-badge">Verification</div>
+            <div class="verify-container">
+                <h2 class="verify-title">It Works! ✓</h2>
+                <div class="success-indicator">
+                    <div class="success-icon"></div>
+                    <span>Connection Secure & Trusted</span>
+                </div>
+                <ul class="verify-points">
+                    <li class="verify-point">
+                        ✅ Certificate bundle mounted at <code>/etc/ssl/certs/</code>
+                    </li>
+                    <li class="verify-point">
+                        ✅ HTTPS connection established successfully
+                    </li>
+                    <li class="verify-point">
+                        ✅ No application code changes needed
+                    </li>
+                </ul>
+                <p class="subtitle" style="margin-top: 3rem; color: #dcfce7; font-size: 1.5rem;">
+                    Zero image rebuilds. Zero code changes. Just works.
+                </p>
+            </div>
+        </div>
+
+        <!-- Scene 7: Conclusion -->
+        <div class="slide slide-10">
+            <div class="scene-badge">Conclusion</div>
+            <div class="conclusion-container">
+                <h1 class="conclusion-title">Kubetrust</h1>
+                <p class="subtitle" style="font-size: 1.6rem; margin-bottom: 2rem;">
+                    Making internal PKI in Kubernetes boring.<br>
+                    Exactly as infrastructure should be.
+                </p>
+
+                <div class="github-link">
+                    github.com/kubetrust/kubetrust
+                </div>
+
+                <div class="cta-section">
+                    <p class="cta-text">Like, Star & Comment</p>
+                    <div class="social-icons">
+                        <div class="social-icon">👍</div>
+                        <!-- Comment icon -->
+                        <div class="social-icon">💬</div>
+                        <div class="social-icon">⭐</div>
+                    </div>
+                </div>
+
+                <p class="subtitle" style="margin-top: 3rem; font-size: 1.2rem; color: #93c5fd;">
+                    How do you handle certificate trust in your clusters?<br>
+                    Let me know in the comments!
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation Controls -->
+    <div class="nav-controls">
+        <button class="nav-button" id="prevBtn" onclick="changeSlide(-1)">←</button>
+        <button class="nav-button" id="nextBtn" onclick="changeSlide(1)">→</button>
+    </div>
+
+    <div class="slide-indicator">
+        <span id="currentSlide">1</span> / 10
+    </div>
+
+    <div class="keyboard-hint">
+        https://github.com/kubetrust/kubetrust
+    </div>
+
+    <script>
+        let currentSlide = 0;
+        const slides = document.querySelectorAll('.slide');
+        const totalSlides = slides.length;
+
+        function showSlide(n) {
+            // Boundary checks
+            if (n >= totalSlides) { currentSlide = totalSlides - 1; }
+            else if (n < 0) { currentSlide = 0; }
+            else { currentSlide = n; }
+
+            // Update slides
+            slides.forEach((slide, index) => {
+                slide.classList.remove('active', 'prev');
+                if (index === currentSlide) {
+                    slide.classList.add('active');
+                } else if (index < currentSlide) {
+                    slide.classList.add('prev');
+                }
+            });
+
+            // Update indicator
+            document.getElementById('currentSlide').textContent = currentSlide + 1;
+
+            // Update button states
+            document.getElementById('prevBtn').disabled = currentSlide === 0;
+            document.getElementById('nextBtn').disabled = currentSlide === totalSlides - 1;
+        }
+
+        function changeSlide(direction) {
+            showSlide(currentSlide + direction);
+        }
+
+        // Keyboard navigation
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') changeSlide(-1);
+            if (e.key === 'ArrowRight') changeSlide(1);
+            if (e.key === 'Home') showSlide(0);
+            if (e.key === 'End') showSlide(totalSlides - 1);
+            // Number keys for direct navigation
+            if (e.key >= '1' && e.key <= '9') {
+                const slideNum = parseInt(e.key) - 1;
+                if (slideNum < totalSlides) showSlide(slideNum);
+            }
+        });
+
+        // Initialize
+        showSlide(0);
+
+        // Auto-play functionality (optional, uncomment to enable)
+        // let autoplayInterval;
+        // function startAutoplay() {
+        //     autoplayInterval = setInterval(() => {
+        //         if (currentSlide < totalSlides - 1) {
+        //             changeSlide(1);
+        //         } else {
+        //             stopAutoplay();
+        //         }
+        //     }, 5000); // Change slide every 5 seconds
+        // }
+        // function stopAutoplay() {
+        //     clearInterval(autoplayInterval);
+        // }
+        // Press 'P' to play, 'S' to stop
+        // document.addEventListener('keydown', (e) => {
+        //     if (e.key === 'p' || e.key === 'P') startAutoplay();
+        //     if (e.key === 's' || e.key === 'S') stopAutoplay();
+        // });
+    </script>
+</body>
+
+</html>

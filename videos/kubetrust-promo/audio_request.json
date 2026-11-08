@@ -1,0 +1,75 @@
+{
+  "lines": [
+    {
+      "id": "01",
+      "sfx": [
+        "impact-bass-1",
+        "riser"
+      ]
+    },
+    {
+      "id": "02",
+      "sfx": [
+        "riser",
+        "click-soft"
+      ]
+    },
+    {
+      "id": "03",
+      "sfx": [
+        "sparkle"
+      ]
+    },
+    {
+      "id": "04",
+      "sfx": [
+        "whoosh",
+        "ping"
+      ]
+    },
+    {
+      "id": "05",
+      "sfx": [
+        "typing",
+        "chime"
+      ]
+    },
+    {
+      "id": "06",
+      "sfx": [
+        "pop",
+        "click-soft"
+      ]
+    },
+    {
+      "id": "07",
+      "sfx": [
+        "typing",
+        "ping"
+      ]
+    },
+    {
+      "id": "08",
+      "sfx": [
+        "pop",
+        "sparkle"
+      ]
+    },
+    {
+      "id": "09",
+      "sfx": [
+        "whoosh-short",
+        "click-soft"
+      ]
+    },
+    {
+      "id": "10",
+      "sfx": [
+        "sparkle"
+      ]
+    }
+  ],
+  "bgm": {
+    "mode": "none"
+  }
+}

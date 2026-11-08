@@ -1,0 +1,387 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_500.woff2") format("woff2");
+      font-weight: 500;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "Space Grotesk", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground (own clip, lowest track) ── */
+    .cta09-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+    .cta09-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    /* ── closing atmosphere: faint concentric rings, centered (960, 470).
+           Margin-centered (no CSS transform); bottom arc y=870 stays under
+           the y=896 caption cutoff. ── */
+    .cta09-ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1.5px solid rgba(50, 108, 229, 0.13);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+    .cta09-ring1 {
+      width: 360px;
+      height: 360px;
+      left: 780px;
+      top: 290px;
+    }
+    .cta09-ring2 {
+      width: 580px;
+      height: 580px;
+      left: 670px;
+      top: 180px;
+      border-color: rgba(50, 108, 229, 0.09);
+    }
+    .cta09-ring3 {
+      width: 800px;
+      height: 800px;
+      left: 560px;
+      top: 70px;
+      border-color: rgba(50, 108, 229, 0.06);
+    }
+
+    /* ── Scene 1 headline — h2 token: 2.6cqw=50px, 600, near-black, -0.02em.
+           Centered via left/right + text-align (no CSS transform — GSAP owns
+           y/scale for the demote). ── */
+    .cta09-h2 {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 396px;
+      text-align: center;
+      font-size: 50px;
+      font-weight: 600;
+      line-height: 1.16;
+      letter-spacing: -0.02em;
+      color: #111111;
+      will-change: transform, opacity;
+    }
+    .cta09-word {
+      display: inline-block;
+      margin-right: 16px;
+      will-change: transform, opacity;
+    }
+    .cta09-word:last-child {
+      margin-right: 0;
+    }
+
+    /* ── the terminal pill — tinted card (4% fill / 20% border), pill chrome
+           (100px radius), JetBrains Mono inside. Springs in as a small `$`
+           chip then stretches horizontally to the wide pill. Centered via
+           GSAP xPercent/yPercent (set at t=0) — no CSS transform here. ── */
+    .cta09-pill {
+      position: absolute;
+      left: 960px;
+      top: 560px;
+      width: 220px;
+      height: 122px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 100px;
+      display: flex;
+      align-items: center;
+      padding: 0 48px 0 46px;
+      opacity: 0;
+      will-change: transform, width, opacity;
+    }
+    .cta09-pill,
+    .cta09-pill * {
+      box-sizing: border-box;
+    }
+    .cta09-ps1 {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 44px;
+      font-weight: 600;
+      color: #326ce5;
+      margin-right: 20px;
+    }
+    .cta09-cmd,
+    .cta09-brandtxt {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 44px;
+      font-weight: 400;
+      color: #111111;
+      white-space: pre;
+    }
+    .cta09-brandtxt {
+      color: #326ce5;
+      font-weight: 600;
+    }
+    .cta09-caret {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 46px;
+      margin-left: 6px;
+      background: #111111; /* driver flips it cobalt as the brand word types */
+      opacity: 0;
+    }
+
+    /* ── the kubetrust seal — parks at the pill's left end ── */
+    .cta09-logo {
+      position: absolute;
+      left: 391px;
+      top: 516px;
+      width: 88px;
+      height: 88px;
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+
+    /* ── quiet low-contrast metadata beneath the pill ── */
+    .cta09-meta {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 666px;
+      text-align: center;
+      font-size: 23px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: #9a9a9a;
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="09-cta"
+    data-width="1920"
+    data-height="1080"
+    data-duration="6.5"
+  >
+    <!-- track 0 · full-bleed cream ground -->
+    <div class="clip cta09-bg" data-start="0" data-duration="6.5" data-track-index="0"></div>
+
+    <!-- track 1 · closing atmosphere + end card (all content above y=896) -->
+    <div class="clip cta09-stage" data-start="0" data-duration="6.5" data-track-index="1">
+      <div class="cta09-ring cta09-ring1" id="cta09-ring1"></div>
+      <div class="cta09-ring cta09-ring2" id="cta09-ring2"></div>
+      <div class="cta09-ring cta09-ring3" id="cta09-ring3"></div>
+
+      <!-- Scene 1 · closing line, word-by-word; Scene 2 · demotes (scale ~55%, gray, lift) -->
+      <h2 class="cta09-h2" id="cta09-h2"
+        ><span class="cta09-word">Add</span
+        ><span class="cta09-word">kubetrust</span
+        ><span class="cta09-word">to</span
+        ><span class="cta09-word">your</span
+        ><span class="cta09-word">cluster</span
+        ><span class="cta09-word">today.</span
+      ></h2>
+
+      <!-- Scene 2 · seal parks at the pill's left end -->
+      <img class="cta09-logo" id="cta09-logo" src="assets/logo.svg" alt="" />
+
+      <!-- Scene 2–3 · `$` chip springs in, stretches wide, the command types -->
+      <div class="cta09-pill" id="cta09-pill">
+        <span class="cta09-ps1">$</span><span class="cta09-cmd" id="cta09-cmd"></span><span class="cta09-brandtxt" id="cta09-brandtxt"></span><span class="cta09-caret" id="cta09-caret"></span>
+      </div>
+
+      <!-- Scene 3 · README-derived facts, quiet fade -->
+      <div class="cta09-meta" id="cta09-meta">k8s 1.19+ &middot; helm 3.0+ &middot; trust-manager bundled</div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    (function () {
+      var rootEl = document.querySelector('[data-composition-id="09-cta"]');
+      if (!rootEl || !window.gsap) {
+        return;
+      }
+      var q = function (s) {
+        return rootEl.querySelector(s);
+      };
+
+      window.__timelines = window.__timelines || {};
+      var tl = gsap.timeline({ paused: true });
+      window.__timelines["09-cta"] = tl;
+
+      /* ── determinism constants ── */
+      var DUR = 6;
+      var INK = "#111111";
+      var COBALT = "#326ce5";
+      var GRAY = "#9a9a9a";
+      var BLINK_PERIOD = 0.75; /* cos square wave — lit at t=0 and at the 6.0 end */
+      var TYPE_START = 2.72;
+      var TYPE_GRACE = 0.12; /* caret stays lit just after each keystroke */
+
+      /* ── SEQUENCE — baked once at build; deterministic keystroke schedule
+             (fast clusters, word-break beats, no randomness) ── */
+      var CMD = "helm install kubetrust";
+      var SPLIT = 13; /* "helm install " | "kubetrust" — the brand segment */
+      var SEQ = [{ t: 0, text: "" }];
+      (function () {
+        var t = TYPE_START;
+        for (var i = 0; i < CMD.length; i++) {
+          t += 0.038 + ((i * 7) % 5) * 0.008;
+          if (CMD.charAt(i) === " ") t += 0.09;
+          SEQ.push({ t: t, text: CMD.slice(0, i + 1) });
+        }
+      })();
+      var CHANGE_TIMES = [];
+      for (var ci = 1; ci < SEQ.length; ci++) CHANGE_TIMES.push(SEQ[ci].t);
+      var BRAND_IN = SEQ[SPLIT].t; /* caret turns cobalt as the brand word begins */
+
+      function entryAt(time) {
+        for (var i = SEQ.length - 1; i >= 0; i--) {
+          if (time >= SEQ[i].t) return SEQ[i];
+        }
+        return SEQ[0];
+      }
+      function isTyping(time) {
+        for (var i = 0; i < CHANGE_TIMES.length; i++) {
+          var dt = time - CHANGE_TIMES[i];
+          if (dt >= 0 && dt < TYPE_GRACE) return true;
+        }
+        return false;
+      }
+      function blinkOn(time) {
+        return Math.cos((time / BLINK_PERIOD) * Math.PI * 2) > 0;
+      }
+
+      var cmdEl = q("#cta09-cmd");
+      var brandEl = q("#cta09-brandtxt");
+      var caret = q("#cta09-caret");
+      var words = rootEl.querySelectorAll(".cta09-word");
+
+      /* pill centering lives in GSAP (xPercent/yPercent) — never a CSS transform */
+      tl.set("#cta09-pill", { xPercent: -50, yPercent: -50, x: 0 }, 0);
+
+      /* ── driver: one linear pass; every write is a pure function of t (seek-safe) ── */
+      var drv = { t: 0 };
+      tl.to(
+        drv,
+        {
+          t: DUR,
+          duration: DUR,
+          ease: "none",
+          onUpdate: function () {
+            var t = drv.t;
+            var e = entryAt(t);
+            cmdEl.textContent = e.text.slice(0, SPLIT);
+            brandEl.textContent = e.text.slice(SPLIT);
+            caret.style.background = t >= BRAND_IN ? COBALT : INK;
+            caret.style.opacity = isTyping(t) ? "1" : blinkOn(t) ? "1" : "0";
+          },
+        },
+        0
+      );
+
+      /* ── Scene 1 (0.0–1.6) · closing atmosphere: rings settle outward, and the
+             line reveals word-by-word on the voice ── */
+      tl.fromTo(
+        "#cta09-ring1",
+        { opacity: 0, scale: 0.94 },
+        { opacity: 1, scale: 1, duration: 0.8, ease: "power2.out" },
+        0.05
+      );
+      tl.fromTo(
+        "#cta09-ring2",
+        { opacity: 0, scale: 0.94 },
+        { opacity: 1, scale: 1, duration: 0.8, ease: "power2.out" },
+        0.3
+      );
+      tl.fromTo(
+        "#cta09-ring3",
+        { opacity: 0, scale: 0.94 },
+        { opacity: 1, scale: 1, duration: 0.8, ease: "power2.out" },
+        0.55
+      );
+      words.forEach(function (w, i) {
+        tl.fromTo(
+          w,
+          { opacity: 0, y: 34 },
+          { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" },
+          0.08 + i * 0.16
+        );
+      });
+
+      /* ── Scene 2 (1.6–2.6) · the headline DEMOTES — scales ~55%, desaturates to
+             gray, lifts upward — while the `$` chip spring-pops below and
+             STRETCHES horizontally into the wide terminal pill ── */
+      tl.fromTo(
+        "#cta09-h2",
+        { y: 0, scale: 1, color: INK },
+        { y: -150, scale: 0.55, color: GRAY, duration: 0.55, ease: "power3.inOut" },
+        1.6
+      );
+      tl.fromTo(
+        "#cta09-pill",
+        { scale: 0.5, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(1.7)" },
+        1.85
+      );
+      tl.fromTo(
+        "#cta09-pill",
+        { width: 220, x: 0 },
+        { width: 1020, x: 59, duration: 0.47, ease: "power3.inOut" },
+        2.15
+      );
+
+      /* the seal rides the pill's stretching left edge and parks beside it */
+      tl.fromTo(
+        "#cta09-logo",
+        { x: 330, scale: 0.5, opacity: 0 },
+        { x: 0, scale: 1, opacity: 1, duration: 0.6, ease: "power3.out" },
+        2.15
+      );
+
+      /* ── Scene 3 (2.6–4.2) · "helm install kubetrust" types character-by-character
+             behind the blinking caret — carried entirely by the driver's SEQUENCE;
+             quiet metadata fades in beneath as the brand word lands ── */
+      tl.fromTo(
+        "#cta09-meta",
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" },
+        3.55
+      );
+
+      /* ── Scene 4 (4.2–6.0) · hold — the end card reads; only the caret blinks
+             (driver gate; final frame, no exit) ── */
+    })();
+  </script>
+</template>

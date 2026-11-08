@@ -1,0 +1,317 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_700.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter";
+      src: url("assets/fonts/Inter_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "Space Grotesk", "Inter", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground + cover atmosphere (own clip, lowest track) ── */
+    .intro03-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+    .intro03-dots {
+      position: absolute;
+      top: 6.77cqw;
+      right: 8.85cqw;
+      display: grid;
+      grid-template-columns: repeat(3, 12px);
+      gap: 54px;
+    }
+    .intro03-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: rgba(50, 108, 229, 0.16);
+    }
+
+    /* ── stage: content column inside the caption keep-out (bottom 17% clear) ── */
+    .intro03-stage {
+      position: absolute;
+      inset: 0 0 17cqh 0; /* content lives in the top 83% — caption keep-out below */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Scene 1 — eyebrow hook word */
+    .intro03-eyebrow {
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 600;
+      font-size: 2.083cqw; /* 40px */
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #326ce5;
+      line-height: 1;
+      margin-bottom: 1.563cqw; /* 30px */
+    }
+    .intro03-eb-ch {
+      display: inline-block;
+      will-change: transform, opacity, filter;
+    }
+
+    /* Scene 1 — the lockup: wordmark + seal (≥ 45% canvas width) */
+    .intro03-name-row {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 1.875cqw; /* 36px */
+      margin-bottom: 2.4cqw; /* 46px */
+    }
+    .intro03-wordmark {
+      margin: 0;
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 700;
+      font-size: 8.333cqw; /* 160px */
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: #111111;
+      will-change: transform, opacity;
+    }
+    .intro03-seal-slot {
+      position: relative;
+      width: 9.375cqw; /* 180px */
+      height: 9.375cqw;
+      will-change: transform, opacity;
+    }
+    .intro03-seal-glow {
+      position: absolute;
+      inset: -2.4cqw;
+      background: radial-gradient(
+        circle,
+        rgba(50, 108, 229, 0.55) 0%,
+        rgba(50, 108, 229, 0.18) 46%,
+        rgba(50, 108, 229, 0) 72%
+      );
+      opacity: 0;
+      z-index: 0;
+    }
+    .intro03-seal-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Scene 2 — sub-line, revealed word by word */
+    .intro03-subline {
+      font-family: "Inter", sans-serif;
+      font-weight: 400;
+      font-size: 2.292cqw; /* 44px */
+      line-height: 1.6;
+      color: #2450a8;
+      max-width: 78cqw;
+      text-align: center;
+      margin-bottom: 1.77cqw; /* 34px */
+    }
+    .intro03-sub-w {
+      display: inline-block;
+      will-change: transform, opacity, filter;
+    }
+
+    /* Scene 3 — the promise word: glow bloom + drawn underline */
+    .intro03-kw-wrap {
+      position: relative;
+      width: fit-content;
+    }
+    .intro03-kw-glow {
+      position: absolute;
+      inset: -1.875cqw -3.65cqw;
+      background: radial-gradient(
+        ellipse,
+        rgba(50, 108, 229, 0.4) 0%,
+        rgba(50, 108, 229, 0.14) 48%,
+        rgba(50, 108, 229, 0) 72%
+      );
+      opacity: 0;
+      z-index: 0;
+    }
+    .intro03-kw {
+      position: relative;
+      z-index: 1;
+      font-family: "Space Grotesk", sans-serif;
+      font-weight: 600;
+      font-size: 3.75cqw; /* 72px */
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: #326ce5;
+      will-change: transform, opacity, filter;
+    }
+    .intro03-kw-underline {
+      position: absolute;
+      left: 2%;
+      right: 2%;
+      bottom: -0.73cqw; /* -14px */
+      height: 6px;
+      border-radius: 3px;
+      background: #326ce5;
+      transform-origin: left center;
+      z-index: 1;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="03-intro"
+    data-width="1920"
+    data-height="1080"
+    data-duration="7.1"
+  >
+    <!-- track 0 · full-bleed cream ground + faint 3×3 cobalt dot grid (cover atmosphere) -->
+    <div class="clip intro03-bg" data-start="0" data-duration="7.1" data-track-index="0">
+      <div class="intro03-dots">
+        <span class="intro03-dot"></span><span class="intro03-dot"></span><span class="intro03-dot"></span>
+        <span class="intro03-dot"></span><span class="intro03-dot"></span><span class="intro03-dot"></span>
+        <span class="intro03-dot"></span><span class="intro03-dot"></span><span class="intro03-dot"></span>
+      </div>
+    </div>
+
+    <!-- track 1 · the name-drop lockup build -->
+    <div class="clip intro03-stage" data-start="0" data-duration="7.1" data-track-index="1">
+      <!-- Scene 1 · "Introducing" hook word -->
+      <div class="intro03-eyebrow" aria-label="Introducing"><span class="intro03-eb-ch">I</span><span class="intro03-eb-ch">n</span><span class="intro03-eb-ch">t</span><span class="intro03-eb-ch">r</span><span class="intro03-eb-ch">o</span><span class="intro03-eb-ch">d</span><span class="intro03-eb-ch">u</span><span class="intro03-eb-ch">c</span><span class="intro03-eb-ch">i</span><span class="intro03-eb-ch">n</span><span class="intro03-eb-ch">g</span></div>
+
+      <!-- Scene 1 · wordmark payoff + seal sliding in from the right of the name -->
+      <div class="intro03-name-row">
+        <h1 class="intro03-wordmark">kubetrust</h1>
+        <div class="intro03-seal-slot" id="intro03-seal-slot">
+          <div class="intro03-seal-glow" id="intro03-seal-glow"></div>
+          <img class="intro03-seal-img" src="assets/logo.svg" alt="kubetrust seal" />
+        </div>
+      </div>
+
+      <!-- Scene 2 · sub-line, word by word -->
+      <div class="intro03-subline"><span class="intro03-sub-w">A</span> <span class="intro03-sub-w">Kubernetes</span> <span class="intro03-sub-w">webhook</span> <span class="intro03-sub-w">that</span> <span class="intro03-sub-w">injects</span> <span class="intro03-sub-w">your</span> <span class="intro03-sub-w">CA</span> <span class="intro03-sub-w">bundle</span></div>
+
+      <!-- Scene 3 · the promise word -->
+      <div class="intro03-kw-wrap">
+        <div class="intro03-kw-glow" id="intro03-kw-glow"></div>
+        <div class="intro03-kw" id="intro03-kw">automatically.</div>
+        <div class="intro03-kw-underline" id="intro03-kw-underline"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // ── Scene 1 (0.0–2.0) · name-drop: hook word staggers in, wordmark lands,
+    // seal slides in from the right to complete the lockup ──
+    // cover atmosphere: faint 3×3 dot grid arrives quietly
+    gsap.utils.toArray(".intro03-dot").forEach((dot, i) => {
+      tl.fromTo(
+        dot,
+        { opacity: 0, scale: 0.5 },
+        { opacity: 1, scale: 1, duration: 0.7, ease: "power2.out" },
+        0.05 + (i % 3) * 0.06 + Math.floor(i / 3) * 0.05
+      );
+    });
+
+    // "Introducing" — staggered reveal (per-letter carry of the per-word mechanic)
+    gsap.utils.toArray(".intro03-eb-ch").forEach((ch, i) => {
+      tl.fromTo(
+        ch,
+        { y: 28, opacity: 0, filter: "blur(6px)" },
+        { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.55, ease: "power3.out" },
+        0.12 + i * 0.045
+      );
+    });
+
+    // "kubetrust" — the payoff word lands: smooth spring settle, no overshoot
+    tl.fromTo(
+      ".intro03-wordmark",
+      { scale: 0.88, y: 34, opacity: 0 },
+      { scale: 1, y: 0, opacity: 1, duration: 0.8, ease: "power3.out" },
+      1.0
+    );
+
+    // seal completes the lockup — slides in from the right of the name
+    tl.fromTo(
+      "#intro03-seal-slot",
+      { x: 170, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.75, ease: "power3.out" },
+      1.4
+    );
+
+    // ── Scene 2 (2.0–4.6) · sub-line reveals word by word, timed to the VO ──
+    gsap.utils.toArray(".intro03-sub-w").forEach((w, i) => {
+      tl.fromTo(
+        w,
+        { y: 24, opacity: 0, filter: "blur(6px)" },
+        { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.5, ease: "power3.out" },
+        2.1 + i * 0.24
+      );
+    });
+
+    // ── Scene 3 (4.6–6.0) · "automatically." lands as its own beat ──
+    // keyword + its glow bloom as ONE beat; glow settles to a steady lit hold
+    tl.fromTo(
+      "#intro03-kw",
+      { y: 26, opacity: 0, filter: "blur(6px)" },
+      { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.6, ease: "power3.out" },
+      4.65
+    );
+    tl.fromTo(
+      "#intro03-kw-glow",
+      { opacity: 0, scale: 0.8 },
+      { opacity: 0.34, scale: 1, duration: 0.65, ease: "power2.out" },
+      4.65
+    );
+    tl.to("#intro03-kw-glow", { opacity: 0.2, duration: 0.55, ease: "power2.out" }, 5.3);
+
+    // left→right underline draw on the keyword
+    tl.fromTo(
+      "#intro03-kw-underline",
+      { scaleX: 0 },
+      { scaleX: 1, duration: 0.5, ease: "power2.out" },
+      5.05
+    );
+
+    // the seal answers with one soft glow pulse (bloom past peak, settle, hold)
+    tl.fromTo(
+      "#intro03-seal-glow",
+      { opacity: 0, scale: 0.82 },
+      { opacity: 0.42, scale: 1.07, duration: 0.42, ease: "power2.out" },
+      5.2
+    );
+    tl.to("#intro03-seal-glow", { opacity: 0.15, scale: 1, duration: 0.38, ease: "power2.out" }, 5.62);
+
+    // ── Scene 4 (6.0–6.6) · hold — lockup + glowing word read clean and still ──
+
+    window.__timelines["03-intro"] = tl;
+  </script>
+</template>

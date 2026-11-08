@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "preferences": {
+    "destination": {
+      "value": "youtube",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:56:35.462Z"
+    },
+    "aspect": {
+      "value": "1920x1080",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:56:35.501Z"
+    },
+    "language": {
+      "value": "en",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:56:35.538Z"
+    },
+    "flow": {
+      "value": "automation",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:56:35.575Z"
+    },
+    "storyboard": {
+      "value": "no",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:56:35.617Z"
+    },
+    "style_preset.product-launch-video": {
+      "value": "blue-professional",
+      "confirmed_in": [
+        "kubetrust-promo"
+      ],
+      "updated_at": "2026-09-16T17:58:37.511Z"
+    }
+  },
+  "sightings": {}
+}

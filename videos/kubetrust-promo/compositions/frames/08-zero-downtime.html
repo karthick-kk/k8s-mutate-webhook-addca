@@ -1,0 +1,522 @@
+<template>
+<style>
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_500.woff2") format("woff2");
+    font-weight: 500;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_700.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+
+  /* Frame root — styled via #root only (never a class on the composition root). */
+  #root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    container-type: size;
+    font-family: "Space Grotesk", sans-serif;
+    color: #111111;
+  }
+
+  /* Track 0 — full-bleed cream ground (never painted on #root). */
+  .f08-bg {
+    position: absolute;
+    inset: 0;
+    background: #FAF9F5;
+  }
+
+  /* Track 1 — stage. */
+  .f08-stage {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* ---- slide-header rhythm (eyebrow left, tag pill right) ---- */
+  .f08-header {
+    position: absolute;
+    left: 5cqw;
+    right: 5cqw;
+    top: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .f08-eyebrow {
+    font-weight: 600;
+    font-size: 17px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+  .f08-live-pill {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: rgba(50, 108, 229, 0.08);
+    border-radius: 100px;
+    padding: 9px 20px;
+  }
+  .f08-live-txt {
+    font-weight: 500;
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+  .f08-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #059669;
+  }
+
+  /* ---- asymmetric 60/40 main split ---- */
+  .f08-main {
+    position: absolute;
+    left: 5cqw;
+    right: 5cqw;
+    top: 168px;
+    bottom: 216px; /* content ends y=864; glow bleed stays under the y=896 caption cutoff */
+    display: flex;
+    gap: 72px;
+  }
+
+  /* ---- left anchor: CA badge + green pod row ---- */
+  .f08-left {
+    flex: 1.5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .f08-badge-wrap {
+    position: relative;
+    width: 320px;
+    height: 320px;
+  }
+  /* one-shot expanding ring, centered with margins (no CSS transform — GSAP owns transform) */
+  .f08-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 230px;
+    height: 230px;
+    margin: -115px 0 0 -115px;
+    border: 2px solid rgba(50, 108, 229, 0.5);
+    border-radius: 50%;
+  }
+  .f08-badge {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 230px;
+    height: 230px;
+    margin: -115px 0 0 -115px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .f08-badge-old {
+    background: rgba(180, 138, 30, 0.10);
+    border: 3px solid #B48A1E;
+  }
+  .f08-badge-new {
+    background: rgba(50, 108, 229, 0.08);
+    border: 3px solid #326CE5;
+  }
+  .f08-badge-inner {
+    position: absolute;
+    inset: 16px;
+    border-radius: 50%;
+    border: 2px dashed rgba(180, 138, 30, 0.55);
+  }
+  .f08-badge-new .f08-badge-inner {
+    border-color: rgba(50, 108, 229, 0.45);
+  }
+  .f08-badge-ca {
+    font-weight: 700;
+    font-size: 64px;
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+  .f08-badge-old .f08-badge-ca { color: #8F6C14; }
+  .f08-badge-new .f08-badge-ca { color: #326CE5; }
+
+  .f08-badge-tag {
+    margin-top: 26px;
+    position: relative;
+    width: 110px;
+    height: 36px;
+  }
+  .f08-tag {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 100px;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .f08-tag-old {
+    background: rgba(180, 138, 30, 0.12);
+    color: #8F6C14;
+  }
+  .f08-tag-new {
+    background: rgba(50, 108, 229, 0.08);
+    color: #326CE5;
+  }
+
+  .f08-pods {
+    margin-top: 58px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .f08-pods-label {
+    font-weight: 500;
+    font-size: 15px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #9A9A9A;
+  }
+  .f08-pod-row {
+    margin-top: 18px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .f08-pod {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #059669;
+  }
+
+  /* ---- right focal: 2x2 value-card grid, hero cell larger ---- */
+  .f08-right {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 0.85fr 1.15fr;
+    grid-template-rows: 1fr 1.3fr;
+    gap: 24px;
+  }
+  .f08-cell {
+    position: relative;
+  }
+  .f08-slot {
+    position: absolute;
+    inset: 0;
+    border: 1.5px dashed rgba(50, 108, 229, 0.25);
+    border-radius: 14px;
+    background: rgba(50, 108, 229, 0.02);
+  }
+  .f08-card {
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+    border: 1.5px solid rgba(50, 108, 229, 0.2);
+    /* cream base under the 4% cobalt tint so the card fully covers its slot */
+    background: linear-gradient(rgba(50, 108, 229, 0.04), rgba(50, 108, 229, 0.04)), #FAF9F5;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 16px;
+    padding: 26px;
+  }
+  .f08-check {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 50%;
+    background: rgba(50, 108, 229, 0.08);
+    border: 1.5px solid rgba(50, 108, 229, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .f08-check svg {
+    width: 19px;
+    height: 19px;
+    display: block;
+  }
+  .f08-check path {
+    fill: none;
+    stroke: #326CE5;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 22;
+    stroke-dashoffset: 22;
+  }
+  .f08-card-label {
+    font-weight: 600;
+    font-size: 34px;
+    line-height: 1.18;
+    letter-spacing: -0.01em;
+    color: #111111;
+  }
+
+  /* hero slot: soft cobalt glow bloom behind the card */
+  .f08-glow {
+    position: absolute;
+    inset: -34px -34px -8px -34px;
+    background: radial-gradient(75% 75% at 50% 40%, rgba(50, 108, 229, 0.16), rgba(50, 108, 229, 0) 72%);
+  }
+  .f08-hero {
+    flex-direction: row;
+    align-items: center;
+    gap: 20px;
+    background: linear-gradient(rgba(50, 108, 229, 0.05), rgba(50, 108, 229, 0.05)), #FAF9F5;
+    border-color: rgba(50, 108, 229, 0.32);
+  }
+  .f08-digit-stack {
+    position: relative;
+    width: 112px;
+    height: 128px;
+    flex: none;
+  }
+  .f08-digit {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 118px;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: #326CE5;
+  }
+  .f08-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .f08-accent-line {
+    width: 46px;
+    height: 4px;
+    border-radius: 2px;
+    background: #326CE5;
+  }
+  .f08-hero-words {
+    font-weight: 600;
+    font-size: 37px;
+    line-height: 1.14;
+    letter-spacing: -0.015em;
+    color: #111111;
+  }
+</style>
+
+<div id="root" data-composition-id="08-zero-downtime" data-width="1920" data-height="1080" data-duration="6.5">
+  <div class="clip f08-bg" data-start="0" data-duration="6.5" data-track-index="0"></div>
+
+  <div class="clip f08-stage" data-start="0" data-duration="6.5" data-track-index="1">
+    <div class="f08-header">
+      <div class="f08-eyebrow">Certificate Rotation</div>
+      <div class="f08-live-pill"><span class="f08-live-dot"></span><span class="f08-live-txt">Live</span></div>
+    </div>
+
+    <div class="f08-main">
+      <!-- left anchor -->
+      <div class="f08-left">
+        <div class="f08-badge-wrap">
+          <div class="f08-ring"></div>
+          <div class="f08-badge f08-badge-old">
+            <div class="f08-badge-inner"></div>
+            <div class="f08-badge-ca">CA</div>
+          </div>
+          <div class="f08-badge f08-badge-new">
+            <div class="f08-badge-inner"></div>
+            <div class="f08-badge-ca">CA</div>
+          </div>
+        </div>
+        <div class="f08-badge-tag">
+          <span class="f08-tag f08-tag-old">Old</span>
+          <span class="f08-tag f08-tag-new">New</span>
+        </div>
+        <div class="f08-pods">
+          <div class="f08-pods-label">Running pods</div>
+          <div class="f08-pod-row">
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+            <span class="f08-pod"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- right focal: 2x2 grid -->
+      <div class="f08-right">
+        <div class="f08-cell">
+          <div class="f08-slot"></div>
+          <div class="f08-card">
+            <div class="f08-check"><svg viewBox="0 0 24 24"><path d="M5 12.5 L10 17.5 L19 7.5"/></svg></div>
+            <div class="f08-card-label">No rebuild</div>
+          </div>
+        </div>
+        <div class="f08-cell">
+          <div class="f08-slot"></div>
+          <div class="f08-card">
+            <div class="f08-check"><svg viewBox="0 0 24 24"><path d="M5 12.5 L10 17.5 L19 7.5"/></svg></div>
+            <div class="f08-card-label">No restart</div>
+          </div>
+        </div>
+        <div class="f08-cell">
+          <div class="f08-slot"></div>
+          <div class="f08-card">
+            <div class="f08-check"><svg viewBox="0 0 24 24"><path d="M5 12.5 L10 17.5 L19 7.5"/></svg></div>
+            <div class="f08-card-label">Pods keep serving</div>
+          </div>
+        </div>
+        <div class="f08-cell">
+          <div class="f08-slot"></div>
+          <div class="f08-glow"></div>
+          <div class="f08-card f08-hero">
+            <div class="f08-digit-stack">
+              <span class="f08-digit">9</span>
+              <span class="f08-digit">5</span>
+              <span class="f08-digit">2</span>
+              <span class="f08-digit">0</span>
+            </div>
+            <div class="f08-hero-copy">
+              <div class="f08-accent-line"></div>
+              <div class="f08-hero-words">Zero downtime</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+  (function () {
+    var rootEl = document.querySelector('[data-composition-id="08-zero-downtime"]');
+    if (!rootEl || !window.gsap) { return; }
+    var q = function (s) { return rootEl.querySelector(s); };
+    var qa = function (s) { return Array.prototype.slice.call(rootEl.querySelectorAll(s)); };
+
+    window.__timelines = window.__timelines || {};
+    var tl = gsap.timeline({ paused: true, defaults: { ease: "power2.out" } });
+    window.__timelines["08-zero-downtime"] = tl;
+
+    var eyebrow = q(".f08-eyebrow");
+    var livePill = q(".f08-live-pill");
+    var badgeOld = q(".f08-badge-old");
+    var badgeNew = q(".f08-badge-new");
+    var tagOld = q(".f08-tag-old");
+    var tagNew = q(".f08-tag-new");
+    var ring = q(".f08-ring");
+    var podsLabel = q(".f08-pods-label");
+    var pods = qa(".f08-pod");
+    var slots = qa(".f08-slot");
+    var cards = qa(".f08-card");           // document order: TL, TR, BL, hero BR
+    var checkPaths = qa(".f08-check path"); // TL, TR, BL
+    var glow = q(".f08-glow");
+    var digits = qa(".f08-digit");          // 9, 5, 2, 0
+    var heroWords = q(".f08-hero-words");
+    var accentLine = q(".f08-accent-line");
+
+    /* ---------- Scene 1 (0.0-1.1) — open: badge anchor + empty slot grid ---------- */
+    tl.fromTo(eyebrow, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: 0.45 }, 0.08);
+    tl.fromTo(livePill, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: 0.45 }, 0.18);
+
+    tl.fromTo(badgeOld, { autoAlpha: 0, scale: 0.72, rotation: -6 },
+      { autoAlpha: 1, scale: 1, rotation: 0, duration: 0.45, ease: "back.out(1.6)" }, 0.12);
+    tl.fromTo(tagOld, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.35 }, 0.30);
+    tl.fromTo(podsLabel, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.35 }, 0.28);
+    pods.forEach(function (dot, i) {
+      tl.fromTo(dot, { autoAlpha: 0, scale: 0 },
+        { autoAlpha: 1, scale: 1, duration: 0.32, ease: "back.out(2)" }, 0.34 + i * 0.045);
+    });
+
+    slots.forEach(function (slot, i) {
+      tl.fromTo(slot, { autoAlpha: 0, scale: 0.985 },
+        { autoAlpha: 1, scale: 1, duration: 0.4 }, 0.36 + i * 0.07);
+    });
+
+    /* badge scale-swap old -> new, in place (VO "Rotate your CA") */
+    tl.to(badgeOld, { autoAlpha: 0, scale: 0.55, filter: "blur(10px)", duration: 0.32, ease: "power2.in" }, 0.52);
+    tl.fromTo(badgeNew, { autoAlpha: 0, scale: 0.55, filter: "blur(10px)" },
+      { autoAlpha: 1, scale: 1, filter: "blur(0px)", duration: 0.42, ease: "power2.out" }, 0.66);
+    tl.to(tagOld, { autoAlpha: 0, duration: 0.2 }, 0.60);
+    tl.fromTo(tagNew, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.22 }, 0.74);
+    tl.fromTo(ring, { autoAlpha: 0, scale: 0.55 }, { autoAlpha: 0.5, duration: 0.12, ease: "none" }, 0.80);
+    tl.to(ring, { autoAlpha: 0, scale: 1.85, duration: 0.62, ease: "power1.out" }, 0.92);
+
+    /* ---------- Scene 2 (1.1-2.0) — "No rebuild" slides into slot 1 ---------- */
+    tl.fromTo(cards[0], { autoAlpha: 0, x: -46, y: 18, scale: 0.96 },
+      { autoAlpha: 1, x: 0, y: 0, scale: 1, duration: 0.5, ease: "power3.out" }, 1.15);
+    tl.fromTo(checkPaths[0], { strokeDashoffset: 22 }, { strokeDashoffset: 0, duration: 0.35, ease: "power1.inOut" }, 1.52);
+
+    /* ---------- Scene 3 (2.0-2.9) — "No restart" lands slot 2 ---------- */
+    tl.fromTo(cards[1], { autoAlpha: 0, x: -46, y: 18, scale: 0.96 },
+      { autoAlpha: 1, x: 0, y: 0, scale: 1, duration: 0.5, ease: "power3.out" }, 2.02);
+    tl.fromTo(checkPaths[1], { strokeDashoffset: 22 }, { strokeDashoffset: 0, duration: 0.35, ease: "power1.inOut" }, 2.40);
+
+    /* fourth value card fills slot 3 between beats (hero card stays final) */
+    tl.fromTo(cards[2], { autoAlpha: 0, x: -46, y: 18, scale: 0.96 },
+      { autoAlpha: 1, x: 0, y: 0, scale: 1, duration: 0.5, ease: "power3.out" }, 2.58);
+    tl.fromTo(checkPaths[2], { strokeDashoffset: 22 }, { strokeDashoffset: 0, duration: 0.35, ease: "power1.inOut" }, 2.96);
+
+    /* ---------- Scene 4 (2.9-4.5) — hero card pops, glow bloom, 0-count locks ---------- */
+    tl.fromTo(cards[3], { autoAlpha: 0, scale: 0.82, y: 26 },
+      { autoAlpha: 1, scale: 1, y: 0, duration: 0.55, ease: "back.out(1.5)" }, 3.50);
+    tl.fromTo(glow, { autoAlpha: 0, scale: 0.6 },
+      { autoAlpha: 1, scale: 1.06, duration: 0.7, ease: "power2.out" }, 3.55);
+    tl.to(glow, { scale: 1, duration: 0.25, ease: "power1.out" }, 4.25);
+    tl.fromTo(heroWords, { clipPath: "inset(0% 100% 0% 0%)" },
+      { clipPath: "inset(0% 0% 0% 0%)", duration: 0.5, ease: "power2.inOut" }, 3.62);
+    tl.fromTo(accentLine, { scaleX: 0, transformOrigin: "left center" },
+      { scaleX: 1, duration: 0.35, ease: "power2.out" }, 3.95);
+
+    /* numeral flicker-count resolving on 0 (downtime drops to zero; locks ~4.0s) */
+    [3.58, 3.71, 3.84].forEach(function (t, i) {
+      tl.fromTo(digits[i], { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.09, ease: "none" }, t);
+      tl.to(digits[i], { autoAlpha: 0, duration: 0.05, ease: "none" }, t + 0.13);
+    });
+    tl.fromTo(digits[3], { autoAlpha: 0, y: 12, scale: 0.9 },
+      { autoAlpha: 1, y: 0, scale: 1.14, duration: 0.2, ease: "power2.out" }, 3.97);
+    tl.to(digits[3], { scale: 1, duration: 0.26, ease: "power2.out" }, 4.19);
+
+    /* ---------- green pods stay live across the assemble (3 bounded pulse waves) ---------- */
+    [0.95, 2.15, 3.35].forEach(function (w) {
+      pods.forEach(function (dot, i) {
+        var t = w + i * 0.045;
+        tl.to(dot, { scale: 1.32, duration: 0.2, ease: "sine.in" }, t);
+        tl.to(dot, { scale: 1, duration: 0.3, ease: "sine.out" }, t + 0.2);
+      });
+    });
+
+    /* ---------- Scene 5 (4.5-6.0) — hold, clean and STILL (no tweens past ~4.45s) ---------- */
+    /* pad the timeline to the full 6.0s frame duration */
+    tl.to(q(".f08-bg"), { autoAlpha: 1, duration: 0.01 }, 5.99);
+  })();
+</script>
+</template>

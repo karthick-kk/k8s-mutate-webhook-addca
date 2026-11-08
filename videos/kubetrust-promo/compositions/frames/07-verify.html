@@ -1,0 +1,635 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "JetBrains Mono", monospace;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground (own clip, lowest track) ── */
+    .f07-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+    .f07-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    /* ── the terminal window — frame 5 surface, EXACT pose contract:
+           1240×650 at left 340 / top 175 (center 960, 500), scale 1, opacity 1.
+           Present at t=0 with the fresh prompt — NO entrance tween. ── */
+    .f07-window {
+      position: absolute;
+      left: 340px;
+      top: 175px;
+      width: 1240px;
+      height: 650px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .f07-window,
+    .f07-window * {
+      box-sizing: border-box;
+    }
+
+    .f07-titlebar {
+      position: relative;
+      flex: 0 0 54px;
+      display: flex;
+      align-items: center;
+      padding: 0 22px;
+      border-bottom: 1.5px solid rgba(50, 108, 229, 0.14);
+    }
+    .f07-dots {
+      display: flex;
+      gap: 9px;
+    }
+    .f07-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+    }
+    .f07-dot:nth-child(1) {
+      background: rgba(50, 108, 229, 0.16);
+    }
+    .f07-dot:nth-child(2) {
+      background: rgba(50, 108, 229, 0.3);
+    }
+    .f07-dot:nth-child(3) {
+      background: rgba(50, 108, 229, 0.46);
+    }
+    .f07-win-title {
+      position: absolute;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 17px;
+      letter-spacing: 0.04em;
+      color: #6f6f6f;
+      pointer-events: none;
+    }
+
+    .f07-body {
+      flex: 1;
+      padding: 34px 40px 26px;
+      font-size: 38px;
+      line-height: 1.5;
+      overflow: hidden; /* in-card scroll viewport */
+    }
+    .f07-content {
+      will-change: transform;
+    }
+
+    /* terminal lines — pre-wrap so the long exec command steps down at the
+       wrap boundary (blueprint: wraps as text fills); capped left of the panel */
+    .f07-line {
+      white-space: pre-wrap;
+      max-width: 990px;
+    }
+    .f07-ps1 {
+      color: #3068dd;
+      font-weight: 600;
+    }
+    .f07-caret {
+      display: inline-block; /* inline ignores width/height */
+      width: 21px;
+      height: 36px;
+      margin-left: 3px;
+      background: #111111;
+      vertical-align: -6px;
+    }
+
+    .f07-out {
+      margin-top: 8px;
+      color: #2450a8;
+    }
+    .f07-out-ok {
+      color: #047b56;
+      font-weight: 600;
+    }
+    .f07-prompt2 {
+      margin-top: 8px;
+    }
+    .f07-rows {
+      margin-top: 18px;
+    }
+    .f07-row {
+      white-space: pre;
+    }
+
+    /* ── the money shot: cobalt split-highlight (8% fill + 4px left rule)
+           + one soft cobalt glow (glow behind, row in front) ── */
+    .f07-hero {
+      position: relative;
+      margin-top: 12px;
+      will-change: transform, opacity;
+    }
+    .f07-hero-glow {
+      position: absolute;
+      inset: -26px -36px;
+      background: radial-gradient(
+        ellipse,
+        rgba(50, 108, 229, 0.5) 0%,
+        rgba(50, 108, 229, 0.16) 48%,
+        rgba(50, 108, 229, 0) 72%
+      );
+      opacity: 0;
+      z-index: 0;
+      will-change: transform, opacity;
+    }
+    .f07-hero-inner {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      background: rgba(50, 108, 229, 0.08);
+      border-radius: 12px;
+      padding: 12px 26px;
+    }
+    .f07-hero-rule {
+      position: absolute;
+      left: 0;
+      top: 9px;
+      bottom: 9px;
+      width: 4px;
+      border-radius: 2px;
+      background: #3068dd;
+      will-change: transform;
+    }
+    .f07-hero-name {
+      color: #3068dd;
+      font-weight: 600;
+    }
+
+    /* ── namespace panel — frame 6 echo, docked right, center (1560, 480),
+           present at t=0 (opacity 1, no entrance). Opaque cream base under the
+           tint so it reads cleanly over the terminal edge. ── */
+    .f07-panel {
+      position: absolute;
+      left: 1370px;
+      top: 300px;
+      width: 380px;
+      height: 430px;
+      background: linear-gradient(rgba(50, 108, 229, 0.04), rgba(50, 108, 229, 0.04)), #faf9f5;
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 14px;
+      padding: 24px;
+      font-family: "Space Grotesk", sans-serif;
+    }
+    .f07-eyebrow {
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #3068dd;
+    }
+    .f07-chips {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .f07-chip {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      height: 58px;
+      padding: 0 16px;
+      border-radius: 10px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+    }
+    .f07-chip-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #6f6f6f;
+    }
+    .f07-chip-name {
+      font-size: 24px;
+      color: #6f6f6f;
+    }
+    .f07-chip-enabled {
+      background: #3068dd;
+      border-color: #3068dd;
+    }
+    .f07-chip-enabled .f07-chip-dot {
+      background: #faf9f5;
+    }
+    .f07-chip-enabled .f07-chip-name {
+      color: #faf9f5;
+      font-weight: 600;
+    }
+    .f07-enabled-pill {
+      margin-left: auto;
+      background: #faf9f5;
+      color: #3068dd;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 14px;
+      border-radius: 100px;
+      letter-spacing: 0.02em;
+    }
+    .f07-divider {
+      margin-top: 18px;
+      height: 1.5px;
+      background: rgba(50, 108, 229, 0.14);
+    }
+
+    /* pod tile — frame 7's new element, springs into the docked panel */
+    .f07-tile {
+      margin-top: 18px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 10px;
+      padding: 14px 16px;
+      will-change: transform, opacity;
+    }
+    .f07-pod-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .f07-pod-glyph {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(50, 108, 229, 0.4);
+      background: rgba(50, 108, 229, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .f07-pod-core {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #3068dd;
+    }
+    .f07-pod-name {
+      font-family: "JetBrains Mono", monospace;
+      font-weight: 600;
+      font-size: 21px;
+      color: #111111;
+    }
+    .f07-pod-status {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+      color: #047b56;
+    }
+    .f07-status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #047b56;
+    }
+    .f07-mount-chip {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: rgba(50, 108, 229, 0.08);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+    }
+    .f07-mount-key {
+      color: #2c5fca;
+    }
+    .f07-mount-dot {
+      color: #595959;
+    }
+    .f07-mount-val {
+      color: #111111;
+      font-weight: 600;
+    }
+    .f07-mount-check {
+      flex: 0 0 auto;
+      margin-left: auto;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(50, 108, 229, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="07-verify"
+    data-width="1920"
+    data-height="1080"
+    data-duration="7.8"
+  >
+    <!-- track 0 · full-bleed cream ground -->
+    <div class="clip f07-bg" data-start="0" data-duration="7.8" data-track-index="0"></div>
+
+    <!-- track 1 · the persistent terminal session + docked namespace panel -->
+    <div class="clip f07-stage" data-start="0" data-duration="7.8" data-track-index="1">
+      <div class="f07-window" id="f07-window">
+        <div class="f07-titlebar">
+          <div class="f07-dots"><span class="f07-dot"></span><span class="f07-dot"></span><span class="f07-dot"></span></div>
+          <div class="f07-win-title">kubetrust — install</div>
+        </div>
+        <div class="f07-body">
+          <div class="f07-content" id="f07-content">
+            <!-- Scene 1 · fresh prompt from the handoff; `kubectl run` types fast -->
+            <div class="f07-line"><span class="f07-ps1">$</span> <span id="f07-main1"></span><span class="f07-caret" id="f07-caret1"></span></div>
+
+            <!-- Scene 1 · the machine answers -->
+            <div class="f07-line f07-out" id="f07-out1">pod/test-nginx <span class="f07-out-ok">created</span></div>
+
+            <!-- Scene 2 · exec command types, wraps at the boundary -->
+            <div class="f07-line f07-prompt2" id="f07-prompt2"><span class="f07-ps1">$</span> <span id="f07-main2"></span><span class="f07-caret" id="f07-caret2"></span></div>
+
+            <!-- Scene 2 · output streams line by line -->
+            <div class="f07-rows">
+              <div class="f07-row" id="f07-row1">ca-certificates.crt</div>
+              <div class="f07-row" id="f07-row2">kube-root-ca.crt</div>
+              <div class="f07-row" id="f07-row3">f38710d4.0</div>
+            </div>
+
+            <!-- Scene 3 · the receipt: trust-bundle.pem split-highlight + soft glow -->
+            <div class="f07-hero" id="f07-hero">
+              <div class="f07-hero-glow" id="f07-hero-glow"></div>
+              <div class="f07-hero-inner">
+                <span class="f07-hero-rule" id="f07-hero-rule"></span>
+                <span class="f07-hero-name">trust-bundle.pem</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- frame 6's namespace panel, still docked right (center 1560, 480) -->
+      <div class="f07-panel">
+        <div class="f07-eyebrow">namespaces</div>
+        <div class="f07-chips">
+          <div class="f07-chip">
+            <span class="f07-chip-dot"></span><span class="f07-chip-name">default</span>
+          </div>
+          <div class="f07-chip f07-chip-enabled">
+            <span class="f07-chip-dot"></span><span class="f07-chip-name">production</span><span class="f07-enabled-pill">enabled</span>
+          </div>
+          <div class="f07-chip">
+            <span class="f07-chip-dot"></span><span class="f07-chip-name">staging</span>
+          </div>
+        </div>
+        <div class="f07-divider"></div>
+        <div class="f07-tile" id="f07-tile">
+          <div class="f07-pod-row">
+            <span class="f07-pod-glyph"><span class="f07-pod-core"></span></span>
+            <span class="f07-pod-name">test-nginx</span>
+          </div>
+          <div class="f07-pod-status" id="f07-running"><span class="f07-status-dot"></span>Running</div>
+          <div class="f07-mount-chip">
+            <span class="f07-mount-key">volumeMount</span>
+            <span class="f07-mount-dot">·</span>
+            <span class="f07-mount-val">trust-bundle</span>
+            <span class="f07-mount-check">
+              <svg width="12" height="12" viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  id="f07-mount-check-path"
+                  d="M3 6.3 L5.3 8.6 L9.2 3.6"
+                  fill="none"
+                  stroke="#047b56"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  style="stroke-dasharray: 12; stroke-dashoffset: 12"
+                />
+              </svg>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    (function () {
+      var rootEl = document.querySelector('[data-composition-id="07-verify"]');
+      if (!rootEl || !window.gsap) {
+        return;
+      }
+      var q = function (s) {
+        return rootEl.querySelector(s);
+      };
+
+      window.__timelines = window.__timelines || {};
+      var tl = gsap.timeline({ paused: true });
+      window.__timelines["07-verify"] = tl;
+
+      /* ── determinism constants ── */
+      var DUR = 7.2;
+      var BLINK_PERIOD = 0.72; /* cos square wave — caret lit at t=0 and at 7.2 */
+      var TYPE_GRACE = 0.18;
+
+      /* deterministic keystroke schedule (fast clusters, word-break beats) */
+      function buildSeq(cmd, start, base, jitter, gap) {
+        var seq = [{ t: start, text: "" }];
+        var t = start;
+        for (var i = 0; i < cmd.length; i++) {
+          t += base + ((i * 7) % 5) * jitter + (cmd.charAt(i) === " " ? gap : 0);
+          seq.push({ t: t, text: cmd.slice(0, i + 1) });
+        }
+        return seq;
+      }
+      function changeTimes(seq) {
+        var out = [];
+        for (var i = 1; i < seq.length; i++) out.push(seq[i].t);
+        return out;
+      }
+      function entryAt(seq, t) {
+        for (var i = seq.length - 1; i >= 0; i--) {
+          if (t >= seq[i].t) return seq[i];
+        }
+        return seq[0];
+      }
+      function isTyping(changes, t) {
+        for (var i = 0; i < changes.length; i++) {
+          var dt = t - changes[i];
+          if (dt >= 0 && dt < TYPE_GRACE) return true;
+        }
+        return false;
+      }
+      function blinkOn(t) {
+        return Math.cos((t / BLINK_PERIOD) * Math.PI * 2) > 0;
+      }
+
+      var CMD1 = "kubectl run test-nginx --image=nginx";
+      var CMD2 = "kubectl exec test-nginx -- ls /etc/ssl/certs";
+      var SEQ1 = buildSeq(CMD1, 0.14, 0.014, 0.003, 0.05);
+      var CH1 = changeTimes(SEQ1);
+      var T1_END = SEQ1[SEQ1.length - 1].t;
+      var SEQ2 = buildSeq(CMD2, 1.76, 0.012, 0.0025, 0.05);
+      var CH2 = changeTimes(SEQ2);
+      var T2_END = SEQ2[SEQ2.length - 1].t;
+
+      /* beat map — derived from the deterministic type ends */
+      var SUBMIT1 = T1_END + 0.04;
+      var HIDE1 = SUBMIT1 + 0.26;
+      var OUT1_T = T1_END + 0.3;
+      var TILE_T = T1_END + 0.14;
+      var RUN_T = TILE_T + 0.38;
+      var PROMPT2_T = OUT1_T + 0.22;
+      var SUBMIT2 = T2_END + 0.04;
+      var HIDE2 = SUBMIT2 + 0.26;
+      var ROW_T = [T2_END + 0.2, T2_END + 0.34, T2_END + 0.48];
+      var HERO_T = 3.6; /* lands as the VO reaches "the new bundle is already there" */
+      var CHECK_T = 4.08;
+
+      var main1 = q("#f07-main1");
+      var main2 = q("#f07-main2");
+      var caret1 = q("#f07-caret1");
+      var caret2 = q("#f07-caret2");
+
+      /* ── driver: one linear pass; every write is a pure function of t
+             (seek-safe): typed text, caret blink/typing gates ── */
+      var drv = { t: 0 };
+      tl.to(
+        drv,
+        {
+          t: DUR,
+          duration: DUR,
+          ease: "none",
+          onUpdate: function () {
+            var t = drv.t;
+            main1.textContent = entryAt(SEQ1, t).text;
+            caret1.style.opacity =
+              t >= HIDE1 ? "0" : isTyping(CH1, t) || blinkOn(t) ? "1" : "0";
+            main2.textContent = entryAt(SEQ2, t).text;
+            caret2.style.opacity =
+              t < PROMPT2_T || t >= HIDE2 ? "0" : isTyping(CH2, t) || blinkOn(t) ? "1" : "0";
+          },
+        },
+        0
+      );
+
+      /* ── Scene 1 (0.0–1.2) · window is ALREADY on its frame-5 pose (no entrance);
+             `kubectl run test-nginx --image=nginx` types fast (driver), submit flick,
+             the pod tile springs into the docked panel, `created` confirms ── */
+      tl.to(caret1, { y: 7, duration: 0.08, ease: "power2.in" }, SUBMIT1);
+      tl.to(caret1, { y: 0, duration: 0.12, ease: "power2.out" }, SUBMIT1 + 0.08);
+      tl.fromTo(
+        "#f07-tile",
+        { opacity: 0, scale: 0.62, y: 12 },
+        { opacity: 1, scale: 1, y: 0, duration: 0.5, ease: "back.out(1.7)" },
+        TILE_T
+      );
+      tl.fromTo(
+        "#f07-running",
+        { opacity: 0, y: 6 },
+        { opacity: 1, y: 0, duration: 0.28, ease: "power2.out" },
+        RUN_T
+      );
+      tl.fromTo(
+        "#f07-out1",
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.32, ease: "power2.out" },
+        OUT1_T
+      );
+
+      /* ── Scene 2 (1.2–3.2) · second prompt lands; the exec command types and
+             steps down at the wrap boundary (driver); submit flick; output streams
+             line by line while a gentle in-card scroll follows the newest line ── */
+      tl.fromTo(
+        "#f07-prompt2",
+        { opacity: 0, y: 8 },
+        { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
+        PROMPT2_T
+      );
+      tl.to(caret2, { y: 7, duration: 0.08, ease: "power2.in" }, SUBMIT2);
+      tl.to(caret2, { y: 0, duration: 0.12, ease: "power2.out" }, SUBMIT2 + 0.08);
+      ROW_T.forEach(function (rt, i) {
+        tl.fromTo(
+          "#f07-row" + (i + 1),
+          { opacity: 0, y: 12 },
+          { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
+          rt
+        );
+      });
+      tl.to("#f07-content", { y: -28, duration: 0.62, ease: "power2.inOut" }, T2_END + 0.16);
+
+      /* ── Scene 3 (3.2–5.6) · the receipt: trust-bundle.pem lands as the cobalt
+             split-highlight — row pops, left rule draws, one soft glow blooms and
+             settles; the pod tile's volumeMount badge draws its check ── */
+      tl.fromTo(
+        "#f07-hero",
+        { opacity: 0, y: 14 },
+        { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        HERO_T
+      );
+      tl.fromTo(
+        "#f07-hero-rule",
+        { scaleX: 0, transformOrigin: "left center" },
+        { scaleX: 1, duration: 0.32, ease: "power2.out" },
+        HERO_T + 0.12
+      );
+      tl.fromTo(
+        "#f07-hero-glow",
+        { opacity: 0, scale: 0.85 },
+        { opacity: 0.3, scale: 1, duration: 0.55, ease: "power2.out" },
+        HERO_T + 0.04
+      );
+      tl.to("#f07-hero-glow", { opacity: 0.22, duration: 0.4, ease: "power2.out" }, HERO_T + 0.9);
+
+      var checkPath = q("#f07-mount-check-path");
+      if (checkPath && checkPath.getTotalLength) {
+        var len = checkPath.getTotalLength() * 1.05;
+        checkPath.style.strokeDasharray = String(len);
+        checkPath.style.strokeDashoffset = String(len);
+        tl.to(checkPath, { strokeDashoffset: 0, duration: 0.3, ease: "power2.out" }, CHECK_T);
+      }
+
+      /* ── Scene 4 (5.6–7.2) · hold on the receipt — one bounded glow breathe,
+             nothing else moves ── */
+      tl.to("#f07-hero-glow", { opacity: 0.27, duration: 0.4, ease: "sine.inOut" }, 5.8);
+      tl.to("#f07-hero-glow", { opacity: 0.22, duration: 0.5, ease: "sine.out" }, 6.2);
+    })();
+  </script>
+</template>

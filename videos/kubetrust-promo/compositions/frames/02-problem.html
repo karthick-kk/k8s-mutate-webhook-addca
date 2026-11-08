@@ -1,0 +1,279 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Space Grotesk";
+      src: url("assets/fonts/Space_Grotesk_700.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "Space Grotesk", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground (own clip, lowest track) ── */
+    .p02-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+
+    /* ── cluster-node ring: background role, dims node-by-node in beat 2 ── */
+    .p02-ring {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .p02-node {
+      position: absolute;
+      display: block;
+      border-radius: 50%;
+      background: rgba(50, 108, 229, 0.38);
+      will-change: opacity;
+    }
+
+    /* ── stage: content column inside the caption keep-out (bottom 17% clear) ── */
+    .p02-stage {
+      position: absolute;
+      inset: 0 0 17cqh 0;
+    }
+    .p02-beat {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ── Scene 1 · statement 1, word-by-word build ── */
+    .p02-s1 {
+      font-weight: 700;
+      font-size: 5.9cqw; /* ~113px */
+      line-height: 1.14;
+      letter-spacing: -0.02em;
+      color: #111111;
+      text-align: center;
+      will-change: transform, opacity, filter;
+    }
+    .p02-w {
+      display: inline-block;
+      will-change: transform, opacity, filter;
+    }
+    .p02-dtw {
+      position: relative;
+    }
+    .p02-dt {
+      display: inline-block;
+      color: #111111;
+      will-change: transform, color;
+    }
+    /* drawn underline sweep under the hero word (drawn after the red snap) */
+    .p02-dt-underline {
+      position: absolute;
+      left: 2%;
+      right: 2%;
+      bottom: -0.42cqw;
+      height: 6px;
+      border-radius: 3px;
+      background: #dc2626;
+      transform-origin: left center;
+      will-change: transform;
+    }
+
+    /* ── Scene 2 · statement 2, hard-cut in larger + the downtime counter ── */
+    .p02-s2 {
+      font-weight: 700;
+      font-size: 6.8cqw; /* ~130px — larger than statement 1 */
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      color: #111111;
+      text-align: center;
+      will-change: transform, opacity;
+    }
+    .p02-counter {
+      margin-top: 3.3cqw;
+      text-align: center;
+      will-change: transform, opacity;
+    }
+    .p02-c-label {
+      font-weight: 600;
+      font-size: 1.35cqw; /* ~26px */
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #9a9a9a;
+      margin-bottom: 0.9cqw;
+    }
+    .p02-c-num {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 4.6cqw; /* ~88px */
+      line-height: 1;
+      color: #dc2626;
+      font-variant-numeric: tabular-nums;
+      min-width: 4.6ch; /* fixed width — no layout shift as digits tick */
+      text-align: center;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="02-problem"
+    data-width="1920"
+    data-height="1080"
+    data-duration="5.4"
+  >
+    <!-- track 0 · full-bleed cream ground -->
+    <div class="clip p02-bg" data-start="0" data-duration="5.4" data-track-index="0"></div>
+
+    <!-- track 1 · cluster-node ring (background role — lights up quiet, dims node-by-node) -->
+    <div class="clip p02-ring" id="p02-ring" data-start="0" data-duration="5.4" data-track-index="1"></div>
+
+    <!-- track 2 · the two-statement relay + downtime counter -->
+    <div class="clip p02-stage" data-start="0" data-duration="5.4" data-track-index="2">
+      <!-- Scene 1 · statement 1 lands alone on the bare canvas -->
+      <div class="p02-beat">
+        <div class="p02-s1" id="p02-s1">
+          <div><span class="p02-w">CA</span> <span class="p02-w">rotation</span> <span class="p02-w">shouldn’t</span></div>
+          <div><span class="p02-w">mean</span> <span class="p02-w p02-dtw"><span class="p02-dt" id="p02-dt">downtime.</span><i class="p02-dt-underline" id="p02-dt-underline"></i></span></div>
+        </div>
+      </div>
+
+      <!-- Scene 2 · statement 2 hard-cuts in larger, counter ticks beneath -->
+      <div class="p02-beat">
+        <div class="p02-s2" id="p02-s2">But today, it does.</div>
+        <div class="p02-counter" id="p02-counter">
+          <div class="p02-c-label">Downtime</div>
+          <div class="p02-c-num" id="p02-c-num">0:00</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // ── cluster-node ring: 16 nodes on a fixed ellipse (deterministic geometry,
+    //    centered with margins — no CSS transform for GSAP to clobber) ──
+    const ring = document.getElementById("p02-ring");
+    const NODE_COUNT = 16;
+    const nodes = [];
+    for (let i = 0; i < NODE_COUNT; i++) {
+      const ang = (i / NODE_COUNT) * Math.PI * 2 - Math.PI / 2;
+      const size = i % 3 === 0 ? 14 : 10;
+      const n = document.createElement("span");
+      n.className = "p02-node";
+      n.style.width = size + "px";
+      n.style.height = size + "px";
+      n.style.marginLeft = -(size / 2) + "px";
+      n.style.marginTop = -(size / 2) + "px";
+      n.style.left = (50 + 45.5 * Math.cos(ang)).toFixed(3) + "%";
+      n.style.top = (44 + 33 * Math.sin(ang)).toFixed(3) + "%"; // bottom node ≈ y 831 < 896 keep-out
+      ring.appendChild(n);
+      nodes.push(n);
+    }
+
+    // ── Scene 1 (0.0–2.2) · "CA rotation shouldn't mean downtime." builds
+    //    word-by-word centered — per-word staggered fade/blur, long-tail settle ──
+    // the ring lights up quietly underneath so beat 2 has something to dim
+    nodes.forEach((n, i) => {
+      tl.fromTo(
+        n,
+        { opacity: 0 },
+        { opacity: 0.6, duration: 0.55, ease: "power2.out" },
+        0.3 + i * 0.07
+      );
+    });
+
+    const words = gsap.utils.toArray(".p02-w");
+    words.forEach((w, i) => {
+      tl.fromTo(
+        w,
+        { y: 34, opacity: 0, filter: "blur(10px)" },
+        { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.65, ease: "power3.out" },
+        0.1 + i * 0.2
+      );
+    });
+
+    // as the VO hits "downtime": snap to negative red + one small weight pop
+    tl.to("#p02-dt", { color: "#dc2626", duration: 0.08, ease: "none" }, 1.6);
+    tl.to("#p02-dt", { scale: 1.05, duration: 0.13, ease: "power2.out" }, 1.6);
+    tl.to("#p02-dt", { scale: 1, duration: 0.3, ease: "power2.inOut" }, 1.73);
+
+    // drawn underline sweep, left → right under the hero word
+    tl.fromTo(
+      "#p02-dt-underline",
+      { scaleX: 0 },
+      { scaleX: 1, duration: 0.45, ease: "power2.out" },
+      1.72
+    );
+
+    // ── Scene 2 (2.2–3.9) · statement 1 recedes; statement 2 hard-cuts in larger;
+    //    the counter starts ticking 0:00 upward while the ring dims node-by-node ──
+    tl.to(
+      "#p02-s1",
+      { scale: 0.92, y: -18, opacity: 0, filter: "blur(10px)", duration: 0.38, ease: "power2.in" },
+      2.2
+    );
+
+    tl.fromTo(
+      "#p02-s2",
+      { opacity: 0, scale: 1.08 },
+      { opacity: 1, scale: 1, duration: 0.3, ease: "expo.out" },
+      2.48
+    );
+
+    tl.fromTo(
+      "#p02-counter",
+      { y: 26, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" },
+      2.62
+    );
+
+    // cluster going dark — staggered opacity → 0.15, node by node
+    tl.to(nodes, { opacity: 0.15, duration: 0.45, ease: "power2.out", stagger: 0.06 }, 2.6);
+
+    // downtime counter: 0:00 climbs and is STILL CLIMBING at the final frame
+    // (linear ease to exactly t=5.0 — no overshoot past data-duration)
+    const numEl = document.getElementById("p02-c-num");
+    const cState = { value: 0 };
+    tl.to(
+      cState,
+      {
+        value: 31,
+        duration: 2.3,
+        ease: "none",
+        onUpdate: () => {
+          const t = Math.round(cState.value);
+          numEl.textContent = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+        },
+      },
+      2.7
+    );
+
+    // ── Scene 3 (3.9–5.0) · deliberate held beat — everything still, the counter
+    //    keeps its climb; the pain reads on screen. No exit: the root transition owns it. ──
+
+    window.__timelines["02-problem"] = tl;
+  </script>
+</template>

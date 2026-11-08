@@ -1,0 +1,452 @@
+<template>
+  <style>
+    /* ── fonts (staged in assets/fonts, project-root relative) ── */
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+      font-weight: 600;
+      font-display: block;
+    }
+
+    /* ── root (styled by #root only — never a class on the composition root) ── */
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      container-type: size;
+      font-family: "JetBrains Mono", monospace;
+      -webkit-font-smoothing: antialiased;
+      color: #111111;
+    }
+
+    /* ── full-bleed cream ground (own clip, lowest track) ── */
+    .f05-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #faf9f5;
+    }
+    .f05-stage {
+      position: absolute;
+      inset: 0;
+    }
+
+    /* ── the terminal window — tinted card, JetBrains Mono chrome.
+           Geometry is the handoff contract: center (960, 500), scale 1, opacity 1.
+           left/top pin the box; GSAP scales around its own center — no CSS transform. ── */
+    .f05-window {
+      position: absolute;
+      left: 340px;
+      top: 175px;
+      width: 1240px;
+      height: 650px;
+      background: rgba(50, 108, 229, 0.04);
+      border: 1.5px solid rgba(50, 108, 229, 0.2);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      will-change: transform, opacity;
+    }
+    .f05-window,
+    .f05-window * {
+      box-sizing: border-box;
+    }
+
+    .f05-titlebar {
+      position: relative;
+      flex: 0 0 54px;
+      display: flex;
+      align-items: center;
+      padding: 0 22px;
+      border-bottom: 1.5px solid rgba(50, 108, 229, 0.14);
+    }
+    .f05-dots {
+      display: flex;
+      gap: 9px;
+    }
+    .f05-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+    }
+    .f05-dot:nth-child(1) {
+      background: rgba(50, 108, 229, 0.16);
+    }
+    .f05-dot:nth-child(2) {
+      background: rgba(50, 108, 229, 0.3);
+    }
+    .f05-dot:nth-child(3) {
+      background: rgba(50, 108, 229, 0.46);
+    }
+    .f05-win-title {
+      position: absolute;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-size: 17px;
+      letter-spacing: 0.04em;
+      color: #6f6f6f;
+      pointer-events: none;
+    }
+
+    .f05-body {
+      flex: 1;
+      padding: 30px 40px;
+      font-size: 40px;
+      line-height: 1.4;
+      color: #111111;
+    }
+
+    /* terminal lines — white-space: pre keeps the cursor parked at segment end */
+    .f05-line {
+      white-space: pre;
+    }
+    .f05-ps1 {
+      color: #3068dd;
+      font-weight: 600;
+    }
+    .f05-brand-word {
+      color: #3068dd;
+      font-weight: 600;
+    }
+    .f05-caret {
+      display: inline-block; /* inline ignores width/height */
+      width: 22px;
+      height: 38px;
+      margin-left: 3px;
+      background: #111111; /* driver overrides per segment */
+      vertical-align: -6px; /* drop the block to the text baseline */
+    }
+
+    /* ── resource table: NAME / READY / STATUS ── */
+    .f05-table {
+      margin-top: 34px;
+    }
+    .f05-thead {
+      display: grid;
+      grid-template-columns: 560px 180px 300px;
+      font-size: 22px;
+      line-height: 1.3;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #3068dd;
+      margin-bottom: 14px;
+      transform-origin: left center;
+    }
+    .f05-row {
+      display: grid;
+      grid-template-columns: 560px 180px 300px;
+      font-size: 38px;
+      line-height: 1.5;
+      margin-bottom: 8px;
+      transform-origin: left center;
+    }
+    .f05-name {
+      color: #111111;
+    }
+    .f05-ready {
+      color: #2450a8;
+    }
+
+    /* ── the green receipt: check stamp + soft glow (glow behind, line in front) ── */
+    .f05-complete {
+      position: relative;
+      margin-top: 34px;
+      transform-origin: left center;
+    }
+    .f05-glow {
+      position: absolute;
+      inset: -26px -36px;
+      background: radial-gradient(
+        ellipse,
+        rgba(5, 150, 105, 0.5) 0%,
+        rgba(5, 150, 105, 0.16) 48%,
+        rgba(5, 150, 105, 0) 72%
+      );
+      opacity: 0;
+      z-index: 0;
+      will-change: transform, opacity;
+    }
+    .f05-complete-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 38px;
+      line-height: 1.5;
+      font-weight: 600;
+      color: #047b56;
+    }
+    .f05-check {
+      flex: 0 0 auto;
+      display: block;
+    }
+
+    /* ── fresh prompt for the handoff — empty line, caret blinks at rest ── */
+    .f05-prompt2 {
+      margin-top: 34px;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="05-install"
+    data-width="1920"
+    data-height="1080"
+    data-duration="7.5"
+  >
+    <!-- track 0 · full-bleed cream ground -->
+    <div class="clip f05-bg" data-start="0" data-duration="7.5" data-track-index="0"></div>
+
+    <!-- track 1 · the terminal session (window center locked at 960, 500) -->
+    <div class="clip f05-stage" data-start="0" data-duration="7.5" data-track-index="1">
+      <div class="f05-window" id="f05-window">
+        <div class="f05-titlebar">
+          <div class="f05-dots"><span class="f05-dot"></span><span class="f05-dot"></span><span class="f05-dot"></span></div>
+          <div class="f05-win-title">kubetrust — install</div>
+        </div>
+        <div class="f05-body">
+          <!-- Scene 1–2 · prompt ready, command types behind the caret -->
+          <div class="f05-line"><span class="f05-ps1">$</span> <span id="f05-main"></span><span id="f05-brand" class="f05-brand-word"></span><span class="f05-caret" id="f05-caret1"></span></div>
+
+          <!-- Scene 3 · resource rows cascade in, status flips to green -->
+          <div class="f05-table">
+            <div class="f05-thead" id="f05-thead">
+              <span>NAME</span><span>READY</span><span>STATUS</span>
+            </div>
+            <div class="f05-row" id="f05-row1">
+              <span class="f05-name">kubetrust-webhook</span><span class="f05-ready">1/1</span><span id="f05-status1"></span>
+            </div>
+            <div class="f05-row" id="f05-row2">
+              <span class="f05-name">kubetrust-trust-manager</span><span class="f05-ready">1/1</span><span id="f05-status2"></span>
+            </div>
+          </div>
+
+          <!-- Scene 4 · the receipt: drawn check + soft green glow -->
+          <div class="f05-complete" id="f05-complete">
+            <div class="f05-glow" id="f05-glow"></div>
+            <div class="f05-complete-inner">
+              <svg class="f05-check" width="40" height="40" viewBox="0 0 42 42" xmlns="http://www.w3.org/2000/svg">
+                <path
+                  id="f05-check-path"
+                  d="M9 22 L18 31 L33 13"
+                  fill="none"
+                  stroke="#047b56"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  style="stroke-dasharray: 40; stroke-dashoffset: 40"
+                />
+              </svg>
+              <span>deployment complete</span>
+            </div>
+          </div>
+
+          <!-- Scene 5 · fresh empty prompt — the handoff rest state -->
+          <div class="f05-line f05-prompt2" id="f05-prompt2"><span class="f05-ps1">$</span> <span class="f05-caret" id="f05-caret2"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    (function () {
+      var rootEl = document.querySelector('[data-composition-id="05-install"]');
+      if (!rootEl || !window.gsap) {
+        return;
+      }
+      var q = function (s) {
+        return rootEl.querySelector(s);
+      };
+
+      window.__timelines = window.__timelines || {};
+      var tl = gsap.timeline({ paused: true });
+      window.__timelines["05-install"] = tl;
+
+      /* ── determinism constants ── */
+      var INK = "#111111";
+      var COBALT = "#3068dd";
+      var LIGHT = "#6f6f6f";
+      var GREEN = "#047b56";
+      var DUR = 7;
+      var TYPE_START = 0.58;
+      var SUBMIT_T = 2.62;
+      var CARET1_HIDE_T = 2.82;
+      var ROW1_LAND = 3.1;
+      var ROW1_FLIP = 3.55;
+      var ROW2_LAND = 3.7;
+      var ROW2_FLIP = 4.15;
+      var BLINK_PERIOD = 0.7; /* cos square wave — lit at t=0 and at the 7.0 handoff */
+      var TYPE_GRACE = 0.18;
+
+      /* ── SEQUENCE — baked once at build; deterministic keystroke schedule
+             (fast clusters, word-break beats, no randomness) ── */
+      var CMD = "helm install kubetrust";
+      var SPLIT = 13; /* "helm install " | "kubetrust" — the brand segment */
+      var SEQ = [{ t: 0, text: "" }];
+      (function () {
+        var t = TYPE_START;
+        for (var i = 0; i < CMD.length; i++) {
+          t += 0.056 + ((i * 7) % 5) * 0.01;
+          if (CMD.charAt(i) === " ") t += 0.12;
+          SEQ.push({ t: t, text: CMD.slice(0, i + 1) });
+        }
+      })();
+      var CHANGE_TIMES = [];
+      for (var ci = 1; ci < SEQ.length; ci++) CHANGE_TIMES.push(SEQ[ci].t);
+      var BRAND_IN = SEQ[SPLIT].t; /* caret turns cobalt as the brand word begins */
+
+      function entryAt(time) {
+        for (var i = SEQ.length - 1; i >= 0; i--) {
+          if (time >= SEQ[i].t) return SEQ[i];
+        }
+        return SEQ[0];
+      }
+      function isTyping(time) {
+        for (var i = 0; i < CHANGE_TIMES.length; i++) {
+          var dt = time - CHANGE_TIMES[i];
+          if (dt >= 0 && dt < TYPE_GRACE) return true;
+        }
+        return false;
+      }
+      function blinkOn(time) {
+        return Math.cos((time / BLINK_PERIOD) * Math.PI * 2) > 0;
+      }
+      /* discrete state step: "deploying…" working state → green "deployed", instant swap */
+      function statusAt(time, landT, flipT) {
+        if (time < landT) return { text: "", color: LIGHT, weight: "400" };
+        if (time < flipT) {
+          var n = 1 + Math.floor(((time - landT) / 0.22) % 3);
+          var dots = "";
+          for (var i = 0; i < n; i++) dots += ".";
+          return { text: "deploying" + dots, color: LIGHT, weight: "400" };
+        }
+        return { text: "deployed", color: GREEN, weight: "600" };
+      }
+
+      var mainEl = q("#f05-main");
+      var brandEl = q("#f05-brand");
+      var caret1 = q("#f05-caret1");
+      var caret2 = q("#f05-caret2");
+      var st1 = q("#f05-status1");
+      var st2 = q("#f05-status2");
+
+      /* ── driver: one linear pass; every write is a pure function of t (seek-safe) ── */
+      var drv = { t: 0 };
+      tl.to(
+        drv,
+        {
+          t: DUR,
+          duration: DUR,
+          ease: "none",
+          onUpdate: function () {
+            var t = drv.t;
+            var e = entryAt(t);
+            mainEl.textContent = e.text.slice(0, SPLIT);
+            brandEl.textContent = e.text.slice(SPLIT);
+            caret1.style.background = t >= BRAND_IN ? COBALT : INK;
+            caret1.style.opacity =
+              t >= CARET1_HIDE_T ? "0" : isTyping(t) ? "1" : blinkOn(t) ? "1" : "0";
+            caret2.style.opacity = blinkOn(t) ? "1" : "0";
+            var s1 = statusAt(t, ROW1_LAND, ROW1_FLIP);
+            st1.textContent = s1.text;
+            st1.style.color = s1.color;
+            st1.style.fontWeight = s1.weight;
+            var s2 = statusAt(t, ROW2_LAND, ROW2_FLIP);
+            st2.textContent = s2.text;
+            st2.style.color = s2.color;
+            st2.style.fontWeight = s2.weight;
+          },
+        },
+        0
+      );
+
+      /* ── Scene 1 (0.0–0.6) · the terminal springs in centered — one short smooth
+             settle; prompt line ready, caret blinking (driver gate) ── */
+      tl.fromTo(
+        "#f05-window",
+        { scale: 0.9, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.55, ease: "power3.out" },
+        0
+      );
+
+      /* ── Scene 2 (0.6–2.6) · "helm install kubetrust" types character-by-character
+             behind the caret — carried entirely by the driver's SEQUENCE ── */
+
+      /* ── Scene 3 (2.6–4.6) · submit fires: enter flick on the caret, then the
+             machine answers — header + resource rows pop in sequentially,
+             each status flipping to green "deployed" as its row lands ── */
+      tl.to(caret1, { y: 7, duration: 0.08, ease: "power2.in" }, SUBMIT_T);
+      tl.to(caret1, { y: 0, duration: 0.12, ease: "power2.out" }, SUBMIT_T + 0.08);
+
+      tl.fromTo(
+        "#f05-thead",
+        { scale: 0, opacity: 0, y: 8 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.4, ease: "power3.out" },
+        2.85
+      );
+      tl.fromTo(
+        "#f05-row1",
+        { scale: 0, opacity: 0, y: 12 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        ROW1_LAND
+      );
+      tl.fromTo(
+        "#f05-row2",
+        { scale: 0, opacity: 0, y: 12 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.45, ease: "power3.out" },
+        ROW2_LAND
+      );
+
+      /* ── Scene 4 (4.6–5.6) · the green receipt: glow + line stamp as ONE beat,
+             the check draws inside it, glow settles to a steady lit hold ── */
+      tl.fromTo(
+        "#f05-complete",
+        { scale: 0, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.45, ease: "power3.out" },
+        4.6
+      );
+      tl.fromTo(
+        "#f05-glow",
+        { opacity: 0, scale: 0.85 },
+        { opacity: 0.26, scale: 1, duration: 0.6, ease: "power2.out" },
+        4.62
+      );
+      tl.to("#f05-glow", { opacity: 0.18, duration: 0.4, ease: "power2.out" }, 5.28);
+
+      var checkPath = q("#f05-check-path");
+      if (checkPath && checkPath.getTotalLength) {
+        var len = checkPath.getTotalLength() * 1.05;
+        checkPath.style.strokeDasharray = String(len);
+        checkPath.style.strokeDashoffset = String(len);
+        tl.to(
+          checkPath,
+          { strokeDashoffset: 0, duration: 0.36, ease: "power2.out" },
+          4.78
+        );
+      }
+
+      /* ── Scene 5 (5.6–7.0) · fresh prompt lands, then the hold — the session
+             persists and only the caret blinks (driver gate, lit at the 7.0 handoff) ── */
+      tl.fromTo(
+        "#f05-prompt2",
+        { opacity: 0, y: 8 },
+        { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
+        5.45
+      );
+    })();
+  </script>
+</template>

@@ -1,0 +1,78 @@
+# Example values for development/testing
+
+webhook:
+  image:
+    repository: karthickk/kubetrust
+    tag: v1.0
+    pullPolicy: Always
+  
+  replicas: 1
+  
+  resources:
+    limits:
+      cpu: 200m
+      memory: 64Mi
+    requests:
+      cpu: 100m
+      memory: 32Mi
+
+# Auto-generate certificates for development
+certGenerator:
+  enabled: true
+
+# Simple CA for testing
+customCA:
+  pem: |
+    -----BEGIN CERTIFICATE-----
+    MIIEijCCAvKgAwIBAgIRAKH425euljMK8ZFPjmgRK+swDQYJKoZIhvcNAQELBQAw
+    XTEeMBwGA1UEChMVbWtjZXJ0IGRldmVsb3BtZW50IENBMRkwFwYDVQQLDBBra0By
+    eXplbi13cyAoS0spMSAwHgYDVQQDDBdta2NlcnQga2tAcnl6ZW4td3MgKEtLKTAe
+    Fw0yNTExMTgxNDMyMzdaFw0zNTExMTgxNDMyMzdaMF0xHjAcBgNVBAoTFW1rY2Vy
+    dCBkZXZlbG9wbWVudCBDQTEZMBcGA1UECwwQa2tAcnl6ZW4td3MgKEtLKTEgMB4G
+    A1UEAwwXbWtjZXJ0IGtrQHJ5emVuLXdzIChLSykwggGiMA0GCSqGSIb3DQEBAQUA
+    A4IBjwAwggGKAoIBgQCtuZiCwsI2lalzrmfzOXG0I05ixcqp5I3Vi05uolGm2Z1d
+    rAEhhfnOhs4yuzE5CV1Y4FL6F184eeQz22NSrwGXHdHkVP9pAy5XMoahUZJ7RFCs
+    wYVasqMrxc29l4oF4edhBbAaTal17yuvFPhHqgrp3xrfFcN27SNTONyobbcjur4/
+    Msh1CRqYFyshN++fbmKFzBqKzArWvKuFC9DXVk2p1z/dKZDqPn/CUc3zxzeEM+VX
+    mx7CqfZQTzveejBeTEIsN4+7VAMhp7mP3l/aKvijI1cFPuP10/sCLhJ4ESC2TUwB
+    DGOx3+X2S2CI+WCntp7MM+4Q92AVxS7L20mjNJHy9BFgos0TRJliTApdcnqAChIu
+    QqMAesDRc6XUKiZNPYKnJbOGP20swsrnt5yfTh2tAIsuCc7nq5kxgIoetQ8MYPd5
+    8yVKypmuueEZsA5dk50UKNkGVy1Mzld95hz1WFMy4EJc+ReYTTvQ3lpgnxX3+KO7
+    59aoSU8W7/dqnc8b1M8CAwEAAaNFMEMwDgYDVR0PAQH/BAQDAgIEMBIGA1UdEwEB
+    /wQIMAYBAf8CAQAwHQYDVR0OBBYEFLaZMFqCTU4/3n22u674j5jcmXCIMA0GCSqG
+    SIb3DQEBCwUAA4IBgQBWSGjTW6/n89LrgQ6Xo9IKG7ogehjHSypW/UpqitYTWiM7
+    rh9hE41l4Ls74lERbZNF46zGo7tw4AyVepTXPid02xJko+muPTZzswsaZmycg3yt
+    sQ7Nb1snKIQpQbH/fPtfXxemTnaFY2njS/qji4Tq480fx7viW/45FrzzqYf6oQZ5
+    1kGlKQvhag7igPVfxbA8k+U0VPXeh7CnxAMEej/wzsC2CphUZI8WXWRcJ+hA+keo
+    0v+SKg6M/4O91ZGcGjdefO1nM81z7RO6bL3Sz2uNlfCk2LiG68DBV/01+faI2HzQ
+    31n9oEqmOvRlKRmDsd3Y5mgcq3NdPv4rXeMC0NqcO3G7l4baG4lT7gLOVSgBYMS0
+    c1WO6HKApr0dd+1fK9sJwNOy0KQhAdwRF1V0ZX0by9bsWpa+rMoguXg7uls0he8C
+    Dj4hw2rkmR7fCJPhlrWrQ4O7Agp7VEWLHwFaLFLlF1/6MvoVTWL/0/fKt1nQVOZN
+    6H77S8PGhOYz9SWkH8g=
+    -----END CERTIFICATE-----
+
+# Enable trust-manager with auto-generated certificates
+trustManager:
+  enabled: true
+
+# Configure trust-manager to use kubetrust-system namespace
+trust-manager:
+  app:
+    trust:
+      namespace: "kubetrust-system"
+    webhook:
+      tls:
+        approverPolicy:
+          enabled: false
+
+# Skip namespace creation when we use --create-namespace flag
+namespace:
+  skipCreation: true
+
+# Test in default namespace
+# Note: For system namespaces like 'default', label them manually after installation:
+#   kubectl label namespace default kubetrust=enabled
+targetNamespaces: []
+
+commonLabels:
+  environment: development

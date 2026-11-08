@@ -1,0 +1,791 @@
+{
+  "bgm": {
+    "path": "assets/bgm/track.wav",
+    "volume": 0.12,
+    "query": null,
+    "duration_s": 44.843
+  },
+  "bgm_pending": false,
+  "voices": [
+    {
+      "frame": 1,
+      "path": "assets/voice/01.wav",
+      "duration_s": 5.419,
+      "words": [
+        {
+          "id": "w0",
+          "text": "your",
+          "start": 0.07,
+          "end": 0.49
+        },
+        {
+          "id": "w1",
+          "text": "CA",
+          "start": 0.49,
+          "end": 0.73
+        },
+        {
+          "id": "w2",
+          "text": "just",
+          "start": 0.73,
+          "end": 1.21
+        },
+        {
+          "id": "w3",
+          "text": "rotated.",
+          "start": 1.27,
+          "end": 2.14
+        },
+        {
+          "id": "w4",
+          "text": "Now",
+          "start": 2.2,
+          "end": 2.38
+        },
+        {
+          "id": "w5",
+          "text": "rebuild",
+          "start": 2.38,
+          "end": 2.93
+        },
+        {
+          "id": "w6",
+          "text": "every",
+          "start": 2.93,
+          "end": 3.33
+        },
+        {
+          "id": "w7",
+          "text": "image",
+          "start": 3.33,
+          "end": 3.72
+        },
+        {
+          "id": "w8",
+          "text": "and",
+          "start": 3.72,
+          "end": 3.82
+        },
+        {
+          "id": "w9",
+          "text": "restart",
+          "start": 4.31,
+          "end": 4.58
+        },
+        {
+          "id": "w10",
+          "text": "every",
+          "start": 4.58,
+          "end": 4.99
+        },
+        {
+          "id": "w11",
+          "text": "pod.",
+          "start": 5.06,
+          "end": 5.54
+        }
+      ]
+    },
+    {
+      "frame": 2,
+      "path": "assets/voice/02.wav",
+      "duration_s": 3.947,
+      "words": [
+        {
+          "id": "w0",
+          "text": "CA",
+          "start": 0.07,
+          "end": 0.16
+        },
+        {
+          "id": "w1",
+          "text": "rotation",
+          "start": 0.16,
+          "end": 0.82
+        },
+        {
+          "id": "w2",
+          "text": "shouldn't",
+          "start": 0.82,
+          "end": 1.55
+        },
+        {
+          "id": "w3",
+          "text": "mean",
+          "start": 1.55,
+          "end": 1.88
+        },
+        {
+          "id": "w4",
+          "text": "down",
+          "start": 1.88,
+          "end": 2.15
+        },
+        {
+          "id": "w5",
+          "text": "time,",
+          "start": 2.15,
+          "end": 2.6
+        },
+        {
+          "id": "w6",
+          "text": "but",
+          "start": 2.67,
+          "end": 2.88
+        },
+        {
+          "id": "w7",
+          "text": "today",
+          "start": 2.88,
+          "end": 3.35
+        },
+        {
+          "id": "w8",
+          "text": "it",
+          "start": 3.35,
+          "end": 3.53
+        },
+        {
+          "id": "w9",
+          "text": "does.",
+          "start": 3.53,
+          "end": 3.94
+        }
+      ]
+    },
+    {
+      "frame": 3,
+      "path": "assets/voice/03.wav",
+      "duration_s": 6.357,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Introducing",
+          "start": 0.04,
+          "end": 1.02
+        },
+        {
+          "id": "w1",
+          "text": "Cubitrust,",
+          "start": 1.06,
+          "end": 1.94
+        },
+        {
+          "id": "w2",
+          "text": "a",
+          "start": 1.95,
+          "end": 2.02
+        },
+        {
+          "id": "w3",
+          "text": "Kubernetes",
+          "start": 2.08,
+          "end": 2.9
+        },
+        {
+          "id": "w4",
+          "text": "webhook",
+          "start": 2.9,
+          "end": 3.31
+        },
+        {
+          "id": "w5",
+          "text": "that",
+          "start": 3.43,
+          "end": 3.56
+        },
+        {
+          "id": "w6",
+          "text": "injects",
+          "start": 3.56,
+          "end": 4
+        },
+        {
+          "id": "w7",
+          "text": "your",
+          "start": 4,
+          "end": 4.47
+        },
+        {
+          "id": "w8",
+          "text": "CA",
+          "start": 4.47,
+          "end": 4.72
+        },
+        {
+          "id": "w9",
+          "text": "bundle",
+          "start": 4.72,
+          "end": 5.1
+        },
+        {
+          "id": "w10",
+          "text": "automatically.",
+          "start": 5.42,
+          "end": 6.32
+        }
+      ]
+    },
+    {
+      "frame": 4,
+      "path": "assets/voice/04.wav",
+      "duration_s": 7.68,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Store",
+          "start": 0.07,
+          "end": 0.46
+        },
+        {
+          "id": "w1",
+          "text": "your",
+          "start": 0.46,
+          "end": 0.85
+        },
+        {
+          "id": "w2",
+          "text": "CAs",
+          "start": 0.85,
+          "end": 1.12
+        },
+        {
+          "id": "w3",
+          "text": "in",
+          "start": 1.12,
+          "end": 1.3
+        },
+        {
+          "id": "w4",
+          "text": "a",
+          "start": 1.3,
+          "end": 1.4
+        },
+        {
+          "id": "w5",
+          "text": "secret.",
+          "start": 1.4,
+          "end": 2.02
+        },
+        {
+          "id": "w6",
+          "text": "Trust",
+          "start": 2.51,
+          "end": 2.83
+        },
+        {
+          "id": "w7",
+          "text": "Manager",
+          "start": 2.83,
+          "end": 3.38
+        },
+        {
+          "id": "w8",
+          "text": "bundles",
+          "start": 3.38,
+          "end": 3.93
+        },
+        {
+          "id": "w9",
+          "text": "them.",
+          "start": 3.93,
+          "end": 4.46
+        },
+        {
+          "id": "w10",
+          "text": "Cuba",
+          "start": 4.57,
+          "end": 4.81
+        },
+        {
+          "id": "w11",
+          "text": "Trust",
+          "start": 4.81,
+          "end": 5.2
+        },
+        {
+          "id": "w12",
+          "text": "injects",
+          "start": 5.2,
+          "end": 5.74
+        },
+        {
+          "id": "w13",
+          "text": "them",
+          "start": 5.74,
+          "end": 6.05
+        },
+        {
+          "id": "w14",
+          "text": "into",
+          "start": 6.05,
+          "end": 6.3
+        },
+        {
+          "id": "w15",
+          "text": "every",
+          "start": 6.31,
+          "end": 6.52
+        },
+        {
+          "id": "w16",
+          "text": "labeled",
+          "start": 7.02,
+          "end": 7.25
+        },
+        {
+          "id": "w17",
+          "text": "pod.",
+          "start": 7.31,
+          "end": 7.8
+        }
+      ]
+    },
+    {
+      "frame": 5,
+      "path": "assets/voice/05.wav",
+      "duration_s": 2.944,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Helm,",
+          "start": 0.14,
+          "end": 0.47
+        },
+        {
+          "id": "w1",
+          "text": "install",
+          "start": 0.47,
+          "end": 0.87
+        },
+        {
+          "id": "w2",
+          "text": "Kubitrust",
+          "start": 1.03,
+          "end": 1.59
+        },
+        {
+          "id": "w3",
+          "text": "and",
+          "start": 1.88,
+          "end": 2.04
+        },
+        {
+          "id": "w4",
+          "text": "you're",
+          "start": 2.04,
+          "end": 2.5
+        },
+        {
+          "id": "w5",
+          "text": "live.",
+          "start": 2.59,
+          "end": 2.94
+        }
+      ]
+    },
+    {
+      "frame": 6,
+      "path": "assets/voice/06.wav",
+      "duration_s": 3.776,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Label",
+          "start": 0.09,
+          "end": 0.51
+        },
+        {
+          "id": "w1",
+          "text": "your",
+          "start": 0.52,
+          "end": 0.94
+        },
+        {
+          "id": "w2",
+          "text": "name",
+          "start": 0.94,
+          "end": 1.34
+        },
+        {
+          "id": "w3",
+          "text": "spaces.",
+          "start": 1.36,
+          "end": 2
+        },
+        {
+          "id": "w4",
+          "text": "Cuba",
+          "start": 2.09,
+          "end": 2.36
+        },
+        {
+          "id": "w5",
+          "text": "Trust",
+          "start": 2.36,
+          "end": 2.81
+        },
+        {
+          "id": "w6",
+          "text": "equals",
+          "start": 2.81,
+          "end": 3.34
+        },
+        {
+          "id": "w7",
+          "text": "enabled.",
+          "start": 3.34,
+          "end": 4
+        }
+      ]
+    },
+    {
+      "frame": 7,
+      "path": "assets/voice/07.wav",
+      "duration_s": 6.805,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Deploy",
+          "start": 0.04,
+          "end": 0.82
+        },
+        {
+          "id": "w1",
+          "text": "a",
+          "start": 0.82,
+          "end": 0.84
+        },
+        {
+          "id": "w2",
+          "text": "pod.",
+          "start": 0.84,
+          "end": 1.48
+        },
+        {
+          "id": "w3",
+          "text": "LS",
+          "start": 1.52,
+          "end": 1.72
+        },
+        {
+          "id": "w4",
+          "text": "slash",
+          "start": 1.72,
+          "end": 2.32
+        },
+        {
+          "id": "w5",
+          "text": "etc",
+          "start": 2.32,
+          "end": 2.48
+        },
+        {
+          "id": "w6",
+          "text": "slash",
+          "start": 2.97,
+          "end": 3.31
+        },
+        {
+          "id": "w7",
+          "text": "SSL",
+          "start": 3.31,
+          "end": 3.67
+        },
+        {
+          "id": "w8",
+          "text": "slash",
+          "start": 3.68,
+          "end": 4.29
+        },
+        {
+          "id": "w9",
+          "text": "certs.",
+          "start": 4.29,
+          "end": 4.94
+        },
+        {
+          "id": "w10",
+          "text": "The",
+          "start": 4.98,
+          "end": 5.11
+        },
+        {
+          "id": "w11",
+          "text": "new",
+          "start": 5.16,
+          "end": 5.34
+        },
+        {
+          "id": "w12",
+          "text": "bundle",
+          "start": 5.34,
+          "end": 5.74
+        },
+        {
+          "id": "w13",
+          "text": "is",
+          "start": 5.74,
+          "end": 5.78
+        },
+        {
+          "id": "w14",
+          "text": "already",
+          "start": 5.87,
+          "end": 5.95
+        },
+        {
+          "id": "w15",
+          "text": "there.",
+          "start": 6.43,
+          "end": 6.92
+        }
+      ]
+    },
+    {
+      "frame": 8,
+      "path": "assets/voice/08.wav",
+      "duration_s": 4.48,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Rotate",
+          "start": 0.05,
+          "end": 0.76
+        },
+        {
+          "id": "w1",
+          "text": "your",
+          "start": 0.76,
+          "end": 1.13
+        },
+        {
+          "id": "w2",
+          "text": "CA,",
+          "start": 1.54,
+          "end": 1.65
+        },
+        {
+          "id": "w3",
+          "text": "no",
+          "start": 1.65,
+          "end": 1.77
+        },
+        {
+          "id": "w4",
+          "text": "rebuild,",
+          "start": 1.77,
+          "end": 2.22
+        },
+        {
+          "id": "w5",
+          "text": "no",
+          "start": 2.32,
+          "end": 2.48
+        },
+        {
+          "id": "w6",
+          "text": "restart,",
+          "start": 2.48,
+          "end": 3.08
+        },
+        {
+          "id": "w7",
+          "text": "zero",
+          "start": 3.28,
+          "end": 3.62
+        },
+        {
+          "id": "w8",
+          "text": "downtime.",
+          "start": 3.62,
+          "end": 4.47
+        }
+      ]
+    },
+    {
+      "frame": 9,
+      "path": "assets/voice/09.wav",
+      "duration_s": 2.368,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Add",
+          "start": 0.11,
+          "end": 0.22
+        },
+        {
+          "id": "w1",
+          "text": "Cubitrust",
+          "start": 0.22,
+          "end": 0.87
+        },
+        {
+          "id": "w2",
+          "text": "to",
+          "start": 0.87,
+          "end": 0.98
+        },
+        {
+          "id": "w3",
+          "text": "your",
+          "start": 1.05,
+          "end": 1.3
+        },
+        {
+          "id": "w4",
+          "text": "cluster",
+          "start": 1.3,
+          "end": 1.82
+        },
+        {
+          "id": "w5",
+          "text": "today.",
+          "start": 1.82,
+          "end": 2.24
+        }
+      ]
+    },
+    {
+      "frame": 10,
+      "path": "assets/voice/10.wav",
+      "duration_s": 1.067,
+      "words": [
+        {
+          "id": "w0",
+          "text": "Cubitrust.",
+          "start": 0.14,
+          "end": 0.72
+        }
+      ]
+    }
+  ],
+  "sfx": [
+    {
+      "frame": 1,
+      "file": "assets/sfx/impact-bass-1.mp3",
+      "offset_s": 0,
+      "duration_s": 2.12,
+      "volume": 0.35
+    },
+    {
+      "frame": 1,
+      "file": "assets/sfx/riser.mp3",
+      "offset_s": 0,
+      "duration_s": 10.03,
+      "volume": 0.35
+    },
+    {
+      "frame": 2,
+      "file": "assets/sfx/riser.mp3",
+      "offset_s": 0,
+      "duration_s": 10.03,
+      "volume": 0.35
+    },
+    {
+      "frame": 2,
+      "file": "assets/sfx/click-soft.mp3",
+      "offset_s": 0,
+      "duration_s": 0.37,
+      "volume": 0.35
+    },
+    {
+      "frame": 3,
+      "file": "assets/sfx/sparkle.mp3",
+      "offset_s": 0,
+      "duration_s": 1.8,
+      "volume": 0.35
+    },
+    {
+      "frame": 4,
+      "file": "assets/sfx/whoosh.mp3",
+      "offset_s": 0,
+      "duration_s": 0.57,
+      "volume": 0.35
+    },
+    {
+      "frame": 4,
+      "file": "assets/sfx/ping.mp3",
+      "offset_s": 0,
+      "duration_s": 1.32,
+      "volume": 0.35
+    },
+    {
+      "frame": 5,
+      "file": "assets/sfx/typing.mp3",
+      "offset_s": 0,
+      "duration_s": 1.5,
+      "volume": 0.35
+    },
+    {
+      "frame": 5,
+      "file": "assets/sfx/chime.mp3",
+      "offset_s": 0,
+      "duration_s": 2.5,
+      "volume": 0.35
+    },
+    {
+      "frame": 6,
+      "file": "assets/sfx/pop.mp3",
+      "offset_s": 0,
+      "duration_s": 0.72,
+      "volume": 0.35
+    },
+    {
+      "frame": 6,
+      "file": "assets/sfx/click-soft.mp3",
+      "offset_s": 0,
+      "duration_s": 0.37,
+      "volume": 0.35
+    },
+    {
+      "frame": 7,
+      "file": "assets/sfx/typing.mp3",
+      "offset_s": 0,
+      "duration_s": 1.5,
+      "volume": 0.35
+    },
+    {
+      "frame": 7,
+      "file": "assets/sfx/ping.mp3",
+      "offset_s": 0,
+      "duration_s": 1.32,
+      "volume": 0.35
+    },
+    {
+      "frame": 8,
+      "file": "assets/sfx/pop.mp3",
+      "offset_s": 0,
+      "duration_s": 0.72,
+      "volume": 0.35
+    },
+    {
+      "frame": 8,
+      "file": "assets/sfx/sparkle.mp3",
+      "offset_s": 0,
+      "duration_s": 1.8,
+      "volume": 0.35
+    },
+    {
+      "frame": 9,
+      "file": "assets/sfx/whoosh-short.mp3",
+      "offset_s": 0,
+      "duration_s": 0.57,
+      "volume": 0.35
+    },
+    {
+      "frame": 9,
+      "file": "assets/sfx/click-soft.mp3",
+      "offset_s": 0,
+      "duration_s": 0.37,
+      "volume": 0.35
+    },
+    {
+      "frame": 10,
+      "file": "assets/sfx/sparkle.mp3",
+      "offset_s": 0,
+      "duration_s": 1.8,
+      "volume": 0.35
+    }
+  ]
+}

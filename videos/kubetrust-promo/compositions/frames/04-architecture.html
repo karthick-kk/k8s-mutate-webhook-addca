@@ -1,0 +1,951 @@
+<template>
+<style>
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_500.woff2") format("woff2");
+    font-weight: 500;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_600.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("assets/fonts/Space_Grotesk_700.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "Inter";
+    src: url("assets/fonts/Inter_400.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("assets/fonts/JetBrains_Mono_400.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "JetBrains Mono";
+    src: url("assets/fonts/JetBrains_Mono_600.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+  }
+
+  /* Frame root — styled via #root only (never a class on the composition root). */
+  #root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    container-type: size;
+    font-family: "Space Grotesk", sans-serif;
+    color: #111111;
+  }
+
+  /* Track 0 — full-bleed cream ground (never painted on #root). */
+  .f04-bg {
+    position: absolute;
+    inset: 0;
+    background: #FAF9F5;
+  }
+
+  /* Track 1 — stage holding fixed HUD chrome + the oversized travel world. */
+  .f04-stage {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* ---- fixed slide-header rhythm (eyebrow left, verb chip center, pill right) ---- */
+  .f04-header {
+    position: absolute;
+    left: 5cqw;
+    right: 5cqw;
+    top: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 30;
+  }
+  .f04-eyebrow {
+    font-weight: 600;
+    font-size: 17px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+  .f04-pill {
+    background: rgba(50, 108, 229, 0.08);
+    border-radius: 100px;
+    padding: 9px 20px;
+    font-weight: 500;
+    font-size: 13px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+  .f04-verbwrap {
+    position: absolute;
+    top: 86px;
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    width: 260px;
+    height: 40px;
+    z-index: 29;
+  }
+  .f04-verb {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 21px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+
+  /* ---- the oversized flow world (single camera target) ---- */
+  .f04-world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3200px;
+    height: 1000px;
+    z-index: 10;
+    will-change: transform;
+  }
+
+  /* depth layer — ghost slots (no text, pure geometry) */
+  .f04-ghost {
+    position: absolute;
+    border: 1.5px dashed rgba(50, 108, 229, 0.18);
+    border-radius: 14px;
+    background: rgba(50, 108, 229, 0.02);
+  }
+  .f04-ghost-1 { left: 510px; top: 80px;  width: 220px; height: 120px; }
+  .f04-ghost-2 { left: 1630px; top: 70px; width: 260px; height: 130px; }
+  .f04-ghost-3 { left: 2380px; top: 60px; width: 240px; height: 120px; }
+  .f04-ghost-4 { left: 300px; top: 945px; width: 260px; height: 110px; }
+
+  /* connector paths + terminal dots */
+  .f04-paths {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 3200px;
+    height: 1000px;
+    pointer-events: none;
+  }
+  .f04-path {
+    fill: none;
+    stroke: rgba(50, 108, 229, 0.38);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+  }
+  .f04-tmline {
+    fill: none;
+    stroke: rgba(50, 108, 229, 0.35);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+  }
+  .f04-dot { fill: rgba(50, 108, 229, 0.45); }
+
+  /* ---- station groups (DoF blur/opacity tweened here) ---- */
+  .f04-g { position: absolute; }
+  .f04-g-secret { left: 130px;  top: 280px; width: 440px; height: 440px; }
+  .f04-g-tm     { left: 1060px; top: 310px; width: 440px; height: 500px; }
+  .f04-g-web    { left: 1900px; top: 440px; width: 340px; height: 240px; }
+  .f04-g-ns     { left: 2620px; top: 340px; width: 520px; height: 474px; }
+
+  /* tinted station cards — 4% cobalt fill, 20% border, no shadow */
+  .f04-card {
+    position: absolute;
+    background: linear-gradient(rgba(50, 108, 229, 0.04), rgba(50, 108, 229, 0.04)), #FAF9F5;
+    border: 1.5px solid rgba(50, 108, 229, 0.2);
+    border-radius: 14px;
+  }
+
+  /* numbered step circles (sequential rhythm) */
+  .f04-step {
+    position: absolute;
+    left: -15px;
+    top: -15px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #326CE5;
+    color: #FAF9F5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 16px;
+    z-index: 3;
+  }
+  .f04-step-inverse {
+    background: #FAF9F5;
+    color: #326CE5;
+  }
+
+  /* ---- station 1: Custom CA Secret + System CAs ---- */
+  .f04-secret-card { inset: 0; padding: 24px; display: flex; flex-direction: column; }
+  .f04-secret-tag {
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #326CE5;
+  }
+  .f04-secret-row {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .f04-chip {
+    flex: none;
+    width: 132px;
+    height: 92px;
+    border: 2px solid #B48A1E;
+    border-radius: 12px;
+    background: linear-gradient(rgba(180, 138, 30, 0.1), rgba(180, 138, 30, 0.1)), #FAF9F5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+  .f04-chip-ca {
+    font-weight: 700;
+    font-size: 30px;
+    line-height: 1;
+    color: #8F6C14;
+  }
+  .f04-chip-line {
+    width: 56%;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(180, 138, 30, 0.45);
+  }
+  .f04-chip-line-short { width: 38%; }
+  .f04-secret-copy { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .f04-secret-title {
+    font-weight: 600;
+    font-size: 30px;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    color: #111111;
+  }
+  .f04-mono {
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 400;
+    color: #2450a8;
+  }
+  .f04-secret-file { font-size: 17px; }
+
+  .f04-sys-card {
+    left: 0;
+    top: 310px;
+    width: 440px;
+    height: 130px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 24px;
+  }
+  .f04-sys-glyph { flex: none; width: 30px; height: 30px; }
+  .f04-sys-glyph path {
+    fill: none;
+    stroke: #326CE5;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+  .f04-sys-copy { display: flex; flex-direction: column; gap: 6px; }
+  .f04-sys-title {
+    font-weight: 600;
+    font-size: 26px;
+    line-height: 1.1;
+    color: #111111;
+  }
+  .f04-sys-file { font-size: 16px; }
+
+  /* ---- station 2: trust-manager (Bundle CRD + ConfigMap merge) ---- */
+  .f04-tm-card { inset: 0; }
+  .f04-tm-glow {
+    position: absolute;
+    inset: 0;
+    border-radius: 14px;
+    background: radial-gradient(80% 70% at 50% 45%, rgba(50, 108, 229, 0.14), rgba(50, 108, 229, 0) 72%);
+  }
+  .f04-tm-title {
+    position: absolute;
+    top: 26px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: 600;
+    font-size: 34px;
+    letter-spacing: -0.01em;
+    color: #111111;
+  }
+  .f04-tm-chip {
+    position: absolute;
+    left: 42px;
+    width: 356px;
+    border-radius: 12px;
+    background: rgba(50, 108, 229, 0.07);
+    border: 1.5px solid rgba(50, 108, 229, 0.3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .f04-bundle-chip { top: 92px; height: 92px; }
+  .f04-config-chip { top: 314px; height: 128px; }
+  .f04-tm-chip-name {
+    font-weight: 500;
+    font-size: 25px;
+    color: #326CE5;
+  }
+  .f04-tm-chip-file { font-size: 15px; color: #9A9A9A; }
+  .f04-merge-track {
+    position: relative;
+    width: 316px;
+    height: 46px;
+    margin-top: 4px;
+    border: 1.5px dashed rgba(50, 108, 229, 0.3);
+    border-radius: 8px;
+    background: rgba(50, 108, 229, 0.03);
+  }
+  .f04-half {
+    position: absolute;
+    top: 4px;
+    height: 36px;
+    width: 150px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 500;
+    font-size: 18px;
+  }
+  .f04-half-system {
+    left: 4px;
+    background: rgba(50, 108, 229, 0.1);
+    border: 1.5px solid rgba(50, 108, 229, 0.4);
+    color: #326CE5;
+  }
+  .f04-half-custom {
+    right: 4px;
+    background: rgba(180, 138, 30, 0.12);
+    border: 1.5px solid rgba(180, 138, 30, 0.5);
+    color: #8F6C14;
+  }
+  .f04-seam {
+    position: absolute;
+    left: calc(50% - 5px);
+    top: calc(50% - 5px);
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #326CE5;
+  }
+
+  /* ---- station 3: kubetrust webhook (the one solid cobalt node) ---- */
+  .f04-web-card {
+    inset: 0;
+    background: #326CE5;
+    border: none;
+  }
+  .f04-web-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 240px;
+    height: 240px;
+    margin: -120px 0 0 -120px;
+    border: 2px solid rgba(50, 108, 229, 0.5);
+    border-radius: 50%;
+  }
+  .f04-web-glyph {
+    position: absolute;
+    top: 32px;
+    left: calc(50% - 23px);
+    width: 46px;
+    height: 46px;
+  }
+  .f04-web-glyph circle,
+  .f04-web-glyph path {
+    fill: none;
+    stroke: #FAF9F5;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+  .f04-web-title {
+    position: absolute;
+    top: 96px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-weight: 600;
+    font-size: 34px;
+    letter-spacing: -0.01em;
+    color: #FAF9F5;
+  }
+  .f04-web-sub {
+    position: absolute;
+    top: 148px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    font-family: "Inter", sans-serif;
+    font-weight: 400;
+    font-size: 18px;
+    color: rgba(250, 249, 245, 0.78);
+  }
+
+  /* ---- station 4: namespace frame + labeled pod ---- */
+  .f04-ns-head {
+    position: absolute;
+    top: 20px;
+    left: 22px;
+    right: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .f04-ns-glow {
+    position: absolute;
+    left: 6px;
+    top: 4px;
+    width: 250px;
+    height: 60px;
+    background: radial-gradient(60% 100% at 40% 50%, rgba(50, 108, 229, 0.28), rgba(50, 108, 229, 0) 72%);
+  }
+  .f04-label-chip {
+    position: relative;
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 600;
+    font-size: 19px;
+    color: #326CE5;
+    background: rgba(50, 108, 229, 0.08);
+    border: 1.5px solid rgba(50, 108, 229, 0.3);
+    border-radius: 100px;
+    padding: 8px 16px;
+  }
+  .f04-ns-name {
+    font-family: "Inter", sans-serif;
+    font-weight: 400;
+    font-size: 16px;
+    color: #9A9A9A;
+  }
+  .f04-pod-tile {
+    position: absolute;
+    left: 165px;
+    top: 200px;
+    width: 190px;
+    height: 190px;
+    border-radius: 12px;
+    background: rgba(50, 108, 229, 0.06);
+    border: 1.5px solid rgba(50, 108, 229, 0.28);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .f04-pod-glow {
+    position: absolute;
+    inset: -30px;
+    border-radius: 24px;
+    background: radial-gradient(60% 60% at 50% 50%, rgba(50, 108, 229, 0.18), rgba(50, 108, 229, 0) 72%);
+  }
+  .f04-pod-cube { width: 56px; height: 56px; }
+  .f04-pod-cube path {
+    fill: none;
+    stroke: #326CE5;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .f04-pod-name {
+    font-weight: 600;
+    font-size: 21px;
+    color: #111111;
+  }
+  .f04-stem {
+    position: absolute;
+    left: calc(50% - 1px);
+    top: 390px;
+    width: 2px;
+    height: 36px;
+    background: rgba(50, 108, 229, 0.4);
+  }
+  .f04-mount-badge {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 426px;
+    margin: 0 auto;
+    width: max-content;
+    font-family: "JetBrains Mono", monospace;
+    font-weight: 600;
+    font-size: 19px;
+    color: #326CE5;
+    background: rgba(50, 108, 229, 0.08);
+    border: 1.5px solid rgba(50, 108, 229, 0.35);
+    border-radius: 8px;
+    padding: 10px 18px;
+  }
+
+  /* ---- the traveling gold CA packet (focal) ---- */
+  .f04-sysdot {
+    position: absolute;
+    left: -6px;
+    top: -6px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #326CE5;
+    will-change: transform;
+  }
+  .f04-packet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 150px;
+    height: 104px;
+    will-change: transform;
+  }
+  .f04-packet-glow {
+    position: absolute;
+    inset: -55px;
+    border-radius: 50%;
+    background: radial-gradient(50% 50% at 50% 50%, rgba(180, 138, 30, 0.32), rgba(180, 138, 30, 0) 70%);
+  }
+  .f04-packet-chip {
+    position: absolute;
+    inset: 0;
+    border: 2.5px solid #B48A1E;
+    border-radius: 12px;
+    background: linear-gradient(rgba(180, 138, 30, 0.1), rgba(180, 138, 30, 0.1)), #FAF9F5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+  .f04-packet-seal {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 3.5px solid #8F6C14;
+    position: relative;
+  }
+  .f04-packet-seal::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border-radius: 50%;
+    background: #8F6C14;
+  }
+</style>
+
+<div id="root" data-composition-id="04-architecture" data-width="1920" data-height="1080" data-duration="8.4">
+  <div class="clip f04-bg" data-start="0" data-duration="8.4" data-track-index="0"></div>
+
+  <div class="clip f04-stage" data-start="0" data-duration="8.4" data-track-index="1">
+    <div class="f04-header">
+      <div class="f04-eyebrow">How it works</div>
+      <div class="f04-pill">Architecture</div>
+    </div>
+
+    <div class="f04-verbwrap">
+      <span class="f04-verb f04-verb-store">Store</span>
+      <span class="f04-verb f04-verb-bundle">Bundle</span>
+      <span class="f04-verb f04-verb-inject">Inject</span>
+    </div>
+
+    <div class="f04-world" data-layout-allow-overflow>
+      <!-- depth layer: ghost slots -->
+      <div class="f04-ghost f04-ghost-1"></div>
+      <div class="f04-ghost f04-ghost-2"></div>
+      <div class="f04-ghost f04-ghost-3"></div>
+      <div class="f04-ghost f04-ghost-4"></div>
+
+      <!-- connector paths (drawn progressively) -->
+      <svg class="f04-paths" viewBox="0 0 3200 1000" xmlns="http://www.w3.org/2000/svg">
+        <path class="f04-path f04-draw f04-p1" d="M 570 455 C 760 455, 880 480, 1060 500"/>
+        <path class="f04-path f04-draw f04-p2" d="M 570 660 C 780 660, 900 645, 1060 640"/>
+        <path class="f04-tmline f04-draw" d="M 1280 500 L 1280 616"/>
+        <path class="f04-path f04-draw f04-p3" d="M 1500 545 C 1640 545, 1770 558, 1900 560"/>
+        <path class="f04-path f04-draw f04-p4" d="M 2240 590 C 2380 590, 2480 615, 2620 620"/>
+        <circle class="f04-dot f04-dot-1" cx="1060" cy="500" r="6"/>
+        <circle class="f04-dot f04-dot-2" cx="1060" cy="640" r="6"/>
+        <circle class="f04-dot f04-dot-3" cx="1900" cy="560" r="6"/>
+        <circle class="f04-dot f04-dot-4" cx="2620" cy="620" r="6"/>
+      </svg>
+
+      <!-- station 1: Secret + System CAs -->
+      <div class="f04-g f04-g-secret">
+        <div class="f04-card f04-secret-card">
+          <div class="f04-secret-tag">Secret</div>
+          <div class="f04-secret-row">
+            <div class="f04-chip">
+              <div class="f04-chip-ca">CA</div>
+              <div class="f04-chip-line"></div>
+              <div class="f04-chip-line f04-chip-line-short"></div>
+            </div>
+            <div class="f04-secret-copy">
+              <div class="f04-secret-title">Custom CA</div>
+              <div class="f04-mono f04-secret-file">tls.crt</div>
+            </div>
+          </div>
+        </div>
+        <div class="f04-card f04-sys-card">
+          <svg class="f04-sys-glyph" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M5 6 h0.01 M5 12 h0.01 M5 18 h0.01 M9 6 H19 M9 12 H19 M9 18 H19"/>
+          </svg>
+          <div class="f04-sys-copy">
+            <div class="f04-sys-title">System CAs</div>
+            <div class="f04-mono f04-sys-file">ca-certificates</div>
+          </div>
+        </div>
+        <div class="f04-step f04-step-1">1</div>
+      </div>
+
+      <!-- station 2: trust-manager -->
+      <div class="f04-g f04-g-tm">
+        <div class="f04-card f04-tm-card">
+          <div class="f04-tm-glow"></div>
+          <div class="f04-tm-title">trust-manager</div>
+          <div class="f04-tm-chip f04-bundle-chip">
+            <div class="f04-tm-chip-name">Bundle CRD</div>
+            <div class="f04-mono f04-tm-chip-file">bundle.yaml</div>
+          </div>
+          <div class="f04-tm-chip f04-config-chip">
+            <div class="f04-tm-chip-name f04-config-name">ConfigMap</div>
+            <div class="f04-merge-track">
+              <div class="f04-half f04-half-system">System</div>
+              <div class="f04-half f04-half-custom">Custom</div>
+              <div class="f04-seam"></div>
+            </div>
+          </div>
+        </div>
+        <div class="f04-step f04-step-2">2</div>
+      </div>
+
+      <!-- station 3: kubetrust webhook (solid cobalt) -->
+      <div class="f04-g f04-g-web">
+        <div class="f04-card f04-web-card"></div>
+        <div class="f04-web-ring"></div>
+        <svg class="f04-web-glyph" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="24" cy="12" r="5.5"/>
+          <circle cx="11" cy="36" r="5.5"/>
+          <circle cx="37" cy="36" r="5.5"/>
+          <path d="M24 17.5 V22 M24 22 L12.8 31.4 M24 22 L35.2 31.4"/>
+        </svg>
+        <div class="f04-web-title">kubetrust</div>
+        <div class="f04-web-sub">Webhook</div>
+        <div class="f04-step f04-step-3 f04-step-inverse">3</div>
+      </div>
+
+      <!-- station 4: namespace frame with labeled pod -->
+      <div class="f04-g f04-g-ns">
+        <div class="f04-card f04-ns-card">
+          <div class="f04-ns-glow"></div>
+          <div class="f04-ns-head">
+            <div class="f04-label-chip">kubetrust=enabled</div>
+            <div class="f04-ns-name">ns: web</div>
+          </div>
+          <div class="f04-pod-tile">
+            <div class="f04-pod-glow"></div>
+            <svg class="f04-pod-cube" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+              <path d="M7 14.5 L24 5 L41 14.5 L24 24 Z"/>
+              <path d="M7 14.5 V33.5 L24 43 L41 33.5 V14.5"/>
+              <path d="M24 24 V43"/>
+            </svg>
+            <div class="f04-pod-name">Pod</div>
+          </div>
+          <div class="f04-stem"></div>
+          <div class="f04-mount-badge">/etc/ssl/certs</div>
+        </div>
+        <div class="f04-step f04-step-4">4</div>
+      </div>
+
+      <!-- travelers (above stations) -->
+      <div class="f04-sysdot"></div>
+      <div class="f04-packet">
+        <div class="f04-packet-glow"></div>
+        <div class="f04-packet-chip">
+          <div class="f04-packet-seal"></div>
+          <div class="f04-chip-line"></div>
+          <div class="f04-chip-line f04-chip-line-short"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<script>
+  (function () {
+    var rootEl = document.querySelector('[data-composition-id="04-architecture"]');
+    if (!rootEl || !window.gsap) { return; }
+    var q = function (s) { return rootEl.querySelector(s); };
+    var qa = function (s) { return Array.prototype.slice.call(rootEl.querySelectorAll(s)); };
+
+    window.__timelines = window.__timelines || {};
+    var tl = gsap.timeline({ paused: true, defaults: { ease: "power2.out" } });
+    window.__timelines["04-architecture"] = tl;
+
+    /* ---------- single virtual camera (one cam state, one writer) ---------- */
+    var world = q(".f04-world");
+    var cam = { s: 1.5, x: 75, y: -230 }; /* pose A: tight on the Secret */
+    function applyCamera() {
+      gsap.set(world, { scale: cam.s, x: cam.x, y: cam.y, transformOrigin: "0 0" });
+    }
+    applyCamera();
+    function camLeg(vars, t, dur, ease) {
+      tl.to(cam, Object.assign({}, vars, { duration: dur, ease: ease, onUpdate: applyCamera }), t);
+    }
+
+    /* measured path draws (getTotalLength, never guessed) */
+    qa(".f04-draw").forEach(function (p) {
+      var len = p.getTotalLength() * 1.02;
+      p.style.strokeDasharray = String(len);
+      p.style.strokeDashoffset = String(len);
+    });
+
+    /* depth-of-field build state (3 depth layers: ghosts / stations / packet) */
+    var gSecret = q(".f04-g-secret");
+    var gTM = q(".f04-g-tm");
+    var gWeb = q(".f04-g-web");
+    var gNS = q(".f04-g-ns");
+    gsap.set(gTM, { filter: "blur(7px)", opacity: 0.72 });
+    gsap.set(gWeb, { filter: "blur(9px)", opacity: 0.55 });
+    gsap.set(gNS, { filter: "blur(9px)", opacity: 0.55 });
+
+    /* travelers */
+    var packet = q(".f04-packet");
+    var packetGlow = q(".f04-packet-glow");
+    var sysdot = q(".f04-sysdot");
+    gsap.set(packet, { x: 220, y: 382, xPercent: -50, yPercent: -50 });
+    gsap.set(sysdot, { x: 570, y: 660 });
+
+    /* element handles */
+    var eyebrow = q(".f04-eyebrow");
+    var pill = q(".f04-pill");
+    var verbWrap = q(".f04-verbwrap");
+    var verbStore = q(".f04-verb-store");
+    var verbBundle = q(".f04-verb-bundle");
+    var verbInject = q(".f04-verb-inject");
+    var secretCard = q(".f04-secret-card");
+    var staticChip = q(".f04-chip");
+    var sysCard = q(".f04-sys-card");
+    var ghosts = qa(".f04-ghost");
+    var step1 = q(".f04-step-1");
+    var step2 = q(".f04-step-2");
+    var step3 = q(".f04-step-3");
+    var step4 = q(".f04-step-4");
+    var p1 = q(".f04-p1");
+    var p2 = q(".f04-p2");
+    var tmline = q(".f04-tmline");
+    var p3 = q(".f04-p3");
+    var p4 = q(".f04-p4");
+    var dot1 = q(".f04-dot-1");
+    var dot2 = q(".f04-dot-2");
+    var dot3 = q(".f04-dot-3");
+    var dot4 = q(".f04-dot-4");
+    var tmCard = q(".f04-tm-card");
+    var tmGlow = q(".f04-tm-glow");
+    var bundleChip = q(".f04-bundle-chip");
+    var configChip = q(".f04-config-chip");
+    var halfSystem = q(".f04-half-system");
+    var halfCustom = q(".f04-half-custom");
+    var seam = q(".f04-seam");
+    var webCard = q(".f04-web-card");
+    var webRing = q(".f04-web-ring");
+    var nsCard = q(".f04-ns-card");
+    var nsGlow = q(".f04-ns-glow");
+    var labelChip = q(".f04-label-chip");
+    var podTile = q(".f04-pod-tile");
+    var podGlow = q(".f04-pod-glow");
+    var stem = q(".f04-stem");
+    var badge = q(".f04-mount-badge");
+
+    /* ---------- Scene 1 (0.0-2.4) — tight on the Secret; CA packet ignites; stub draws ---------- */
+    tl.fromTo(eyebrow, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: 0.45 }, 0.05);
+    tl.fromTo(pill, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: 0.4 }, 0.15);
+    tl.fromTo(verbWrap, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.35 }, 0.25);
+    tl.fromTo(verbStore, { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.35 }, 0.35);
+
+    tl.fromTo(secretCard, { autoAlpha: 0, y: 26, scale: 0.97 },
+      { autoAlpha: 1, y: 0, scale: 1, duration: 0.5 }, 0.05);
+    tl.fromTo(step1, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.35, ease: "back.out(1.8)" }, 0.18);
+    tl.fromTo(staticChip, { autoAlpha: 0, scale: 0.8 },
+      { autoAlpha: 1, scale: 1, duration: 0.4, ease: "back.out(1.6)" }, 0.35);
+    tl.fromTo(sysCard, { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.45 }, 0.55);
+
+    /* the gold CA packet pops onto the chip and ignites (glow bloom) */
+    tl.fromTo(packet, { autoAlpha: 0, scale: 0.55 },
+      { autoAlpha: 1, scale: 1, duration: 0.32, ease: "back.out(1.8)" }, 0.15);
+    tl.fromTo(packetGlow, { autoAlpha: 0, scale: 0.45 },
+      { autoAlpha: 0.9, scale: 1.12, duration: 0.5, ease: "power2.out" }, 0.55);
+    tl.to(packetGlow, { autoAlpha: 0.75, scale: 1, duration: 0.4, ease: "power1.out" }, 1.1);
+
+    tl.fromTo(ghosts, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, stagger: 0.12 }, 0.62);
+
+    /* path stub draws out rightward toward trust-manager */
+    tl.to(p1, { strokeDashoffset: 0, duration: 0.9, ease: "power2.out" }, 1.0);
+    tl.fromTo(dot1, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 1.9);
+
+    /* hold drift (steady-push micro move) */
+    camLeg({ y: -222, s: 1.515 }, 1.25, 1.05, "sine.inOut");
+
+    /* ---------- Scene 2 (2.4-4.6) — pan to trust-manager; packet rides; bundle composes ---------- */
+    camLeg({ s: 1.3, x: -764, y: -223 }, 2.4, 1.0, "power2.inOut");
+    tl.to(gSecret, { filter: "blur(5px)", opacity: 0.82, duration: 1.0, ease: "power2.inOut" }, 2.4);
+    tl.to(gTM, { filter: "blur(0px)", opacity: 1, duration: 1.0, ease: "power2.inOut" }, 2.4);
+
+    /* packet rides the drawn path to the Bundle chip */
+    tl.to(packet, { x: 810, y: 460, duration: 0.4, ease: "power1.in" }, 2.55);
+    tl.to(packet, { x: 1280, y: 448, duration: 0.4, ease: "power1.out" }, 2.95);
+
+    /* system-CA leg draws in from off-screen left; its dot delivers into the merge */
+    tl.to(p2, { strokeDashoffset: 0, duration: 0.7, ease: "power2.out" }, 2.7);
+    tl.fromTo(dot2, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 3.4);
+    tl.fromTo(sysdot, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.15 }, 3.45);
+    tl.to(sysdot, { x: 900, y: 648, duration: 0.2, ease: "power1.in" }, 3.45);
+    tl.to(sysdot, { x: 1280, y: 699, duration: 0.25, ease: "power1.out" }, 3.65);
+    tl.to(sysdot, { autoAlpha: 0, duration: 0.15, ease: "power1.in" }, 3.9);
+
+    /* trust-manager lights cobalt */
+    tl.to(tmCard, { borderColor: "rgba(50, 108, 229, 0.55)", duration: 0.45 }, 3.3);
+    tl.fromTo(tmGlow, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.45 }, 3.3);
+    tl.fromTo(step2, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.35, ease: "back.out(1.8)" }, 3.05);
+    tl.to(tmline, { strokeDashoffset: 0, duration: 0.3, ease: "power2.out" }, 3.35);
+    tl.to(bundleChip, { borderColor: "rgba(50, 108, 229, 0.5)", duration: 0.25 }, 3.35);
+    tl.to(bundleChip, { borderColor: "rgba(50, 108, 229, 0.3)", duration: 0.3 }, 3.75);
+
+    /* packet drops into the ConfigMap; the two parts merge */
+    tl.to(packet, { x: 1280, y: 699, duration: 0.35, ease: "power1.inOut" }, 3.7);
+    tl.fromTo(halfSystem, { autoAlpha: 0, x: -44 },
+      { autoAlpha: 1, x: 0, duration: 0.5, ease: "power2.out" }, 3.8);
+    tl.fromTo(halfCustom, { autoAlpha: 0, x: 44 },
+      { autoAlpha: 1, x: 0, duration: 0.5, ease: "power2.out" }, 3.8);
+    tl.to(packet, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "power2.in" }, 4.05);
+    tl.fromTo(seam, { autoAlpha: 0, scale: 0 },
+      { autoAlpha: 1, scale: 1, duration: 0.3, ease: "back.out(2)" }, 4.32);
+    tl.to(configChip, { scale: 1.03, duration: 0.16, ease: "sine.out" }, 4.35);
+    tl.to(configChip, { scale: 1, duration: 0.22, ease: "sine.inOut" }, 4.51);
+
+    camLeg({ x: -756, s: 1.308 }, 3.5, 0.95, "sine.inOut");
+
+    /* ---------- Scene 3a (4.6-5.9) — travel to the kubetrust webhook; packet pulses through ---------- */
+    tl.to(verbStore, { autoAlpha: 0, y: -10, duration: 0.28, ease: "power2.in" }, 2.42);
+    tl.fromTo(verbBundle, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.32 }, 2.52);
+    tl.to(verbBundle, { autoAlpha: 0, y: -10, duration: 0.28, ease: "power2.in" }, 4.62);
+    tl.fromTo(verbInject, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.32 }, 4.72);
+
+    camLeg({ s: 1.32, x: -1892.4, y: -269.2 }, 4.55, 1.15, "power2.inOut");
+    tl.to(gTM, { filter: "blur(5px)", opacity: 0.8, duration: 1.15, ease: "power2.inOut" }, 4.55);
+    tl.to(gWeb, { filter: "blur(0px)", opacity: 1, duration: 1.15, ease: "power2.inOut" }, 4.55);
+    tl.to(gNS, { filter: "blur(6px)", opacity: 0.72, duration: 1.15, ease: "power2.inOut" }, 4.55);
+    /* motion-blur envelope on the world during the travel leg */
+    tl.to(world, { filter: "blur(6px)", duration: 0.57, ease: "power1.in" }, 4.55);
+    tl.to(world, { filter: "blur(0px)", duration: 0.58, ease: "power2.out" }, 5.12);
+
+    tl.fromTo(webCard, { autoAlpha: 0, scale: 0.96 },
+      { autoAlpha: 1, scale: 1, duration: 0.5 }, 4.65);
+    tl.to(p3, { strokeDashoffset: 0, duration: 0.6, ease: "power2.out" }, 4.6);
+    tl.fromTo(dot3, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 5.2);
+    tl.fromTo(step3, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.35, ease: "back.out(1.8)" }, 4.75);
+
+    /* packet re-emerges from trust-manager and rides to the webhook */
+    tl.fromTo(packet, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.28, ease: "back.out(1.6)" }, 4.75);
+    tl.to(packet, { x: 1530, y: 548, duration: 0.18, ease: "power1.out" }, 4.77);
+    tl.to(packet, { x: 1905, y: 560, duration: 0.4, ease: "power1.in" }, 4.95);
+    tl.to(packet, { x: 2070, y: 560, duration: 0.35, ease: "power1.out" }, 5.35);
+
+    /* pulse through the solid cobalt node */
+    tl.fromTo(webRing, { autoAlpha: 0, scale: 0.5 },
+      { autoAlpha: 0.55, scale: 1, duration: 0.12, ease: "none" }, 5.55);
+    tl.to(webRing, { autoAlpha: 0, scale: 1.7, duration: 0.55, ease: "power1.out" }, 5.67);
+    tl.to(webCard, { scale: 1.045, duration: 0.18, ease: "sine.out" }, 5.55);
+    tl.to(webCard, { scale: 1, duration: 0.3, ease: "sine.inOut" }, 5.75);
+    tl.to(packet, { scale: 0.5, autoAlpha: 0, duration: 0.23, ease: "power2.in" }, 5.72);
+
+    /* ---------- Scene 3b (5.9-7.15) — the labeled pod; packet lands; mount badge ---------- */
+    camLeg({ s: 1.38, x: -3074.4, y: -323.2 }, 5.9, 1.0, "power2.inOut");
+    tl.to(gWeb, { filter: "blur(5px)", opacity: 0.8, duration: 1.0, ease: "power2.inOut" }, 5.9);
+    tl.to(gNS, { filter: "blur(0px)", opacity: 1, duration: 1.0, ease: "power2.inOut" }, 5.9);
+    tl.to(world, { filter: "blur(4px)", duration: 0.45, ease: "power1.in" }, 5.9);
+    tl.to(world, { filter: "blur(0px)", duration: 0.55, ease: "power2.out" }, 6.35);
+
+    tl.fromTo(nsCard, { autoAlpha: 0, y: 22 }, { autoAlpha: 1, y: 0, duration: 0.5 }, 5.98);
+    tl.to(p4, { strokeDashoffset: 0, duration: 0.55, ease: "power2.out" }, 5.95);
+    tl.fromTo(dot4, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.25 }, 6.5);
+    tl.fromTo(step4, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.35, ease: "back.out(1.8)" }, 6.0);
+
+    /* packet rides the last leg into the pod */
+    tl.fromTo(packet, { autoAlpha: 0, scale: 0.4 },
+      { autoAlpha: 1, scale: 1, duration: 0.18, ease: "back.out(1.6)" }, 6.02);
+    tl.to(packet, { x: 2255, y: 592, duration: 0.15, ease: "power1.out" }, 6.03);
+    tl.to(packet, { x: 2630, y: 620, duration: 0.24, ease: "power1.in" }, 6.18);
+    tl.to(packet, { x: 2880, y: 635, duration: 0.23, ease: "power1.out" }, 6.42);
+
+    /* the kubetrust=enabled label glows cobalt as the packet arrives */
+    tl.to(labelChip, {
+      borderColor: "rgba(50, 108, 229, 0.55)",
+      backgroundColor: "rgba(50, 108, 229, 0.14)",
+      duration: 0.5
+    }, 6.3);
+    tl.fromTo(nsGlow, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.55 }, 6.3);
+
+    /* the packet lands inside the pod */
+    tl.to(podTile, { borderColor: "rgba(50, 108, 229, 0.55)", duration: 0.35 }, 6.55);
+    tl.fromTo(podGlow, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4 }, 6.55);
+    tl.to(podTile, { scale: 1.04, duration: 0.2, ease: "sine.out" }, 6.55);
+    tl.to(podTile, { scale: 1, duration: 0.3, ease: "sine.inOut" }, 6.75);
+    tl.to(packet, { scale: 0.35, autoAlpha: 0, duration: 0.25, ease: "power2.in" }, 6.6);
+
+    /* /etc/ssl/certs mount badge snaps in beneath the pod */
+    tl.fromTo(stem, { scaleY: 0 }, { scaleY: 1, transformOrigin: "top center", duration: 0.25, ease: "power2.out" }, 6.8);
+    tl.fromTo(badge, { autoAlpha: 0, scale: 0.6, y: -8 },
+      { autoAlpha: 1, scale: 1, y: 0, duration: 0.32, ease: "back.out(1.7)" }, 6.92);
+
+    /* ---------- Scene 4 (7.15-7.9) — decelerating pull-back to the completed flow; hold ---------- */
+    camLeg({ s: 0.62, x: -53.7, y: 180.4 }, 7.15, 0.5, "power4.out");
+    tl.to(gSecret, { filter: "blur(0px)", opacity: 1, duration: 0.5, ease: "power2.out" }, 7.15);
+    tl.to(gTM, { filter: "blur(0px)", opacity: 1, duration: 0.5, ease: "power2.out" }, 7.15);
+    tl.to(gWeb, { filter: "blur(0px)", opacity: 1, duration: 0.5, ease: "power2.out" }, 7.15);
+    tl.to(gNS, { filter: "blur(0px)", opacity: 1, duration: 0.5, ease: "power2.out" }, 7.15);
+    camLeg({ s: 0.626, y: 177 }, 7.68, 0.2, "sine.inOut");
+
+    /* pad the timeline to the full 7.9s frame duration */
+    tl.to({}, { duration: 0.01 }, 7.88); /* pad to full 7.9s frame duration */
+  })();
+</script>
+</template>
