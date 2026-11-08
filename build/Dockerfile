@@ -2,7 +2,7 @@ FROM golang:1.25.3-alpine AS build
 ENV GO111MODULE on
 ENV CGO_ENABLED 0
 
-RUN apk add git make openssl
+RUN mkdir -m 1777 /tmp && apk add git make openssl
 
 WORKDIR /go/src/github.com/karthick-kk/k8s-mutate-webhook-addca
 ADD . .
