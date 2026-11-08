@@ -5,7 +5,6 @@ package mutate
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -41,13 +40,16 @@ func GetConfig() Config {
 
 // MutateWithConfig mutates with custom configuration
 func MutateWithConfig(body []byte, verbose bool, config Config) ([]byte, error) {
-	return mutateInternal(body, verbose, config)
+	resp, _, _, err := MutateWithSettings(body, nsconfig.Settings{Enabled: true}, config)
+	return resp, err
 }
 
-// Mutate mutates using configuration from environment variables
+// Mutate mutates using configuration from environment variables. The settings
+// gate is left to MutateWithSettings callers — the legacy entry point always
+// applies defaults with no exclusions.
 func Mutate(body []byte, verbose bool) ([]byte, error) {
-	config := GetConfig()
-	return mutateInternal(body, verbose, config)
+	resp, _, _, err := MutateWithSettings(body, nsconfig.Settings{Enabled: true}, GetConfig())
+	return resp, err
 }
 
 // volumeName is the injected volume's name and the idempotency key (spec §7).
@@ -141,69 +143,82 @@ func buildPatches(t *Target, cfg Config, mounts []nsconfig.MountPath) []map[stri
 	return p
 }
 
-// mutateInternal is the internal mutation logic
-func mutateInternal(body []byte, verbose bool, config Config) ([]byte, error) {
-	if verbose {
-		log.Printf("recv: %s\n", string(body)) // untested section
-	}
+// Decision is the mutation outcome: injected (patch added), excluded (matched
+// a namespace exclusion), or noop (nothing to patch / disabled namespace).
+type Decision string
 
-	// unmarshal request into AdmissionReview struct
+const (
+	DecisionInjected Decision = "injected"
+	DecisionExcluded Decision = "excluded"
+	DecisionNoop     Decision = "noop"
+)
+
+// RequestMeta identifies the admitted object for stats/event recording.
+type RequestMeta struct {
+	Kind      string
+	Name      string
+	Namespace string
+}
+
+// MutateWithSettings mutates the review honoring namespace settings: excluded
+// workloads are allowed unmodified; mount overrides replace default mounts.
+// meta is always populated when err == nil (even for excluded/noop).
+func MutateWithSettings(body []byte, settings nsconfig.Settings, cfg Config) ([]byte, RequestMeta, Decision, error) {
+	// Envelope parse first: settings apply per namespace, and callers need meta
+	// even for excluded/noop outcomes.
 	admReview := admissionv1.AdmissionReview{}
 	if err := json.Unmarshal(body, &admReview); err != nil {
-		return nil, fmt.Errorf("unmarshaling request failed with %s", err)
+		return nil, RequestMeta{}, "", fmt.Errorf("unmarshaling request failed with %s", err)
 	}
-
-	responseBody := []byte{}
 	ar := admReview.Request
-	resp := admissionv1.AdmissionResponse{}
-
 	if ar == nil {
-		return responseBody, nil
+		return nil, RequestMeta{}, "", nil
+	}
+	meta := RequestMeta{Kind: ar.Kind.Kind, Name: ar.Name, Namespace: ar.Namespace}
+
+	if settings.Enabled {
+		for _, e := range settings.Exclusions {
+			if e.Matches(meta.Kind, meta.Name) {
+				out, err := respond(admReview, ar, nil, DecisionExcluded)
+				return out, meta, DecisionExcluded, err
+			}
+		}
+		tgt, err := ResolveTarget(meta.Kind, ar.Object.Raw)
+		if err != nil {
+			return nil, meta, "", err
+		}
+		patches := buildPatches(tgt, cfg, settings.MountPaths)
+		d := DecisionInjected
+		// nil and zero-length both mean nothing to patch (idempotent no-op)
+		if len(patches) == 0 {
+			d = DecisionNoop
+		}
+		out, err := respond(admReview, ar, patches, d)
+		return out, meta, d, err
 	}
 
-	// set response options
+	// Disabled namespaces: allow unmodified (defensive — API server's
+	// namespaceSelector already filters these).
+	out, err := respond(admReview, ar, nil, DecisionNoop)
+	return out, meta, DecisionNoop, err
+}
+
+// respond writes an AdmissionReview response, optional patch, and annotation.
+func respond(admReview admissionv1.AdmissionReview, ar *admissionv1.AdmissionRequest, patches []map[string]interface{}, d Decision) ([]byte, error) {
+	resp := admissionv1.AdmissionResponse{}
 	resp.Allowed = true
 	resp.UID = ar.UID
 	pT := admissionv1.PatchTypeJSONPatch
-	resp.PatchType = &pT // it's annoying that this needs to be a pointer as you cannot give a pointer to a constant?
-
-	if ar.Kind.Kind == "Pod" || ar.Kind.Kind == "Deployment" || ar.Kind.Kind == "StatefulSet" ||
-		ar.Kind.Kind == "DaemonSet" || ar.Kind.Kind == "Job" || ar.Kind.Kind == "CronJob" {
-		tgt, err := ResolveTarget(ar.Kind.Kind, ar.Object.Raw)
-		if err != nil {
-			return nil, err
-		}
-		if patches := buildPatches(tgt, config, nil); patches != nil {
-			resp.Patch, _ = json.Marshal(patches)
-			// audit annotation keys must be qualified (e.g. "example.com/key")
-			resp.AuditAnnotations = map[string]string{
-				"kubetrust.io/decision": "injected",
-			}
-		} else {
-			resp.AuditAnnotations = map[string]string{
-				"kubetrust.io/decision": "noop",
-			}
-		}
+	resp.PatchType = &pT
+	if len(patches) > 0 {
+		resp.Patch, _ = json.Marshal(patches)
 	}
-	// non-intercepted kinds fall through: allowed unmodified (the webhook
-	// should only be configured for our kinds, but must not break if rules drift).
-
-	// Success, of course ;)
-	resp.Result = &metav1.Status{
-		Status: "Success",
+	// audit annotation keys must be qualified (e.g. "example.com/key");
+	// AuditAnnotations is map[string]string in k8s.io/api v0.31.0
+	resp.AuditAnnotations = map[string]string{
+		"kubetrust.io/decision": string(d),
 	}
-
+	resp.Result = &metav1.Status{Status: "Success"}
 	admReview.Response = &resp
-	// back into JSON so we can return the finished AdmissionReview w/ Response directly
-	// w/o needing to convert things in the http handler
-	responseBody, err := json.Marshal(admReview)
-	if err != nil {
-		return nil, err // untested section
-	}
-
-	if verbose {
-		log.Printf("resp: %s\n", string(responseBody)) // untested section
-	}
-
-	return responseBody, nil
+	return json.Marshal(admReview)
 }

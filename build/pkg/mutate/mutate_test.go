@@ -298,3 +298,104 @@ func TestBuildPatchesEnsuresArrays(t *testing.T) {
 	}
 	assert.True(t, found, "must ensure volumes array exists before appending")
 }
+
+func admissionReq(t *testing.T, kind, name, ns, obj string) []byte {
+	t.Helper()
+	req, err := json.Marshal(map[string]interface{}{
+		"request": map[string]interface{}{
+			"uid":       "uid-" + name,
+			"name":      name,
+			"namespace": ns,
+			"kind":      map[string]string{"group": "", "version": "v1", "kind": kind},
+			"object":    json.RawMessage(obj),
+			"operation": "CREATE",
+		},
+	})
+	require.NoError(t, err)
+	return req
+}
+
+func TestMutateWithSettingsExcluded(t *testing.T) {
+	body := admissionReq(t, "Deployment", "payments", "prod",
+		`{"metadata":{"name":"payments","namespace":"prod"},"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`)
+	settings := nsconfig.Settings{
+		Enabled:    true,
+		Exclusions: []nsconfig.Exclusion{{Kind: "Deployment", Pattern: "payments"}},
+	}
+	resp, meta, decision, err := MutateWithSettings(body, settings, Config{})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionExcluded, decision)
+	assert.Equal(t, RequestMeta{Kind: "Deployment", Name: "payments", Namespace: "prod"}, meta)
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(resp, &ar))
+	assert.True(t, ar.Response.Allowed)
+	assert.Nil(t, ar.Response.Patch, "excluded workload must be unmodified")
+}
+
+func TestMutateWithSettingsGlobExcluded(t *testing.T) {
+	body := admissionReq(t, "Job", "nightly-2026-11-08", "prod",
+		`{"metadata":{"name":"nightly-2026-11-08"},"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}`)
+	settings := nsconfig.Settings{
+		Enabled:    true,
+		Exclusions: []nsconfig.Exclusion{{Kind: "Job", Pattern: "nightly-*"}},
+	}
+	_, _, decision, err := MutateWithSettings(body, settings, Config{})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionExcluded, decision)
+}
+
+func TestMutateWithSettingsInjectedMeta(t *testing.T) {
+	body := admissionReq(t, "CronJob", "nightly", "prod",
+		`{"metadata":{"name":"nightly"},"spec":{"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"a"}]}}}}}}`)
+	settings := nsconfig.Settings{Enabled: true}
+	resp, meta, decision, err := MutateWithSettings(body, settings,
+		Config{ConfigMapName: "trust-bundle", ConfigMapKey: "trust-bundle.pem", CertFileName: "ca-certificates.crt"})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionInjected, decision)
+	assert.Equal(t, RequestMeta{Kind: "CronJob", Name: "nightly", Namespace: "prod"}, meta)
+	assert.Contains(t, string(resp), "jobTemplate")
+}
+
+func TestMutateWithSettingsNoop(t *testing.T) {
+	body := admissionReq(t, "Pod", "p", "prod",
+		`{"metadata":{"name":"p"},"spec":{"volumes":[{"name":"ca-certificates"}],"containers":[{"name":"a"}]}}`)
+	_, _, decision, err := MutateWithSettings(body, nsconfig.Settings{Enabled: true}, Config{})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionNoop, decision)
+}
+
+// Disabled namespaces allow unmodified (defensive — the API server's
+// namespaceSelector already filters these), but callers still get meta.
+func TestMutateWithSettingsDisabledNamespace(t *testing.T) {
+	body := admissionReq(t, "Pod", "p", "default",
+		`{"metadata":{"name":"p"},"spec":{"containers":[{"name":"a"}]}}`)
+	resp, meta, decision, err := MutateWithSettings(body, nsconfig.Settings{}, Config{})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionNoop, decision)
+	assert.Equal(t, RequestMeta{Kind: "Pod", Name: "p", Namespace: "default"}, meta)
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(resp, &ar))
+	assert.True(t, ar.Response.Allowed)
+	assert.Nil(t, ar.Response.Patch, "disabled namespace must be unmodified")
+}
+
+// Settings mount overrides replace the default mounts end to end.
+func TestMutateWithSettingsMountOverrides(t *testing.T) {
+	body := admissionReq(t, "Pod", "p", "prod",
+		`{"metadata":{"name":"p"},"spec":{"containers":[{"name":"a"}]}}`)
+	settings := nsconfig.Settings{
+		Enabled:    true,
+		MountPaths: []nsconfig.MountPath{{MountPath: "/custom/ca/"}},
+	}
+	resp, _, decision, err := MutateWithSettings(body, settings, Config{})
+	require.NoError(t, err)
+	assert.Equal(t, DecisionInjected, decision)
+
+	var ar admissionv1.AdmissionReview
+	require.NoError(t, json.Unmarshal(resp, &ar))
+	require.NotNil(t, ar.Response.Patch)
+	assert.NotContains(t, string(ar.Response.Patch), "/etc/ssl/certs/")
+	assert.Contains(t, string(ar.Response.Patch), `"/custom/ca/"`)
+}
