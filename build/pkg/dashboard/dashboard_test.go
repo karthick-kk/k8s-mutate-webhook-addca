@@ -314,3 +314,13 @@ func TestMetricsEndpoint(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "kubetrust_admission_total")
 	assert.Contains(t, w.Body.String(), `decision="injected"`)
 }
+
+// main passes a nil Bundle when CA_CONFIGMAP_NAMESPACE is unset; /api/bundle
+// must degrade to 503 (fail-open read rule), not panic on the nil reader.
+func TestBundleReaderNotConfigured(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/bundle", nil))
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	assert.Contains(t, w.Body.String(), "bundle reader not configured")
+}

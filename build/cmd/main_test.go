@@ -8,15 +8,32 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	admissionv1 "k8s.io/api/admission/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/rest"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/stats"
-	admissionv1 "k8s.io/api/admission/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
+
+// stubKubeClient swaps the in-cluster client constructor for the duration of
+// a test: return an error to force the out-of-cluster path, or a fake
+// clientset to exercise the informer wiring without a cluster.
+func stubKubeClient(t *testing.T, fn func() (kubernetes.Interface, error)) {
+	t.Helper()
+	orig := newKubeClient
+	newKubeClient = fn
+	t.Cleanup(func() { newKubeClient = orig })
+}
 
 func TestHandleMutateErrors(t *testing.T) {
 	// handleMutate now hangs off server; default settings, empty body still
@@ -125,4 +142,146 @@ func TestHealthz(t *testing.T) {
 	srv.handleHealthz(w, httptest.NewRequest("GET", "/healthz", nil))
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "ok", w.Body.String())
+}
+
+// Out-of-cluster (no KUBECONFIG, no in-cluster env): dashboard must not
+// start, admission must still serve.
+func TestDashboardWiringDisabledWithoutCluster(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return nil, rest.ErrNotInCluster
+	})
+
+	srv := buildServer(buildServerOpts{DashboardEnabled: true})
+	assert.Nil(t, srv.dashboard, "no in-cluster config → dashboard disabled")
+	assert.NotNil(t, srv.stats, "stats engine must always exist")
+	assert.NotNil(t, srv.resolver, "resolver must fall back to the static one")
+	assert.NotNil(t, srv.admission, "admission server must still be wired")
+	assert.Nil(t, srv.factory, "no informer factory without a cluster")
+	assert.Nil(t, srv.inventory, "no inventory without a cluster")
+}
+
+// In-cluster: the shared informer factory backs the resolver, inventory and
+// dashboard deps. The seeded namespace surfacing on /api/namespaces proves
+// the load-bearing ordering (constructors before factory.Start) end to end —
+// with the wrong order cache sync never completes and the list stays empty.
+func TestBuildServerInClusterWiring(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+			Name:   "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
+		}}
+		return fake.NewSimpleClientset(ns), nil
+	})
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard, "in-cluster → dashboard wired")
+	require.NotNil(t, rt.factory)
+	require.NotNil(t, rt.inventory)
+	require.IsType(t, &nsconfig.InformerResolver{}, rt.resolver)
+	defer rt.cancel() // stop informer goroutines
+
+	require.Eventually(t, func() bool {
+		w := httptest.NewRecorder()
+		rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/namespaces", nil))
+		if w.Code != http.StatusOK {
+			return false
+		}
+		var body struct {
+			Namespaces []struct {
+				Name    string `json:"name"`
+				Enabled bool   `json:"enabled"`
+			} `json:"namespaces"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			return false
+		}
+		for _, e := range body.Namespaces {
+			if e.Name == "prod" && e.Enabled {
+				return true
+			}
+		}
+		return false
+	}, 10*time.Second, 50*time.Millisecond, "dashboard must serve the seeded namespace once informers sync")
+}
+
+// buildServer always wires the metrics registry: the stats decision collector,
+// the go runtime collector and the admission-latency histogram. Both custom
+// collectors are live — they only emit series once data exists, so the test
+// records an event and an observation before gathering.
+func TestBuildServerRegistersMetrics(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return nil, rest.ErrNotInCluster
+	})
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	rt.stats.Record(stats.Event{Kind: "Pod", Namespace: "prod", Decision: "injected"})
+	rt.hist.WithLabelValues("Pod").Observe(0.001)
+
+	mfs, err := rt.registry.Gather()
+	require.NoError(t, err)
+	names := map[string]bool{}
+	for _, mf := range mfs {
+		names[mf.GetName()] = true
+	}
+	assert.True(t, names["kubetrust_admission_total"], "stats collector registered")
+	assert.True(t, names["kubetrust_admission_duration_seconds"], "admission latency histogram registered")
+	assert.True(t, names["go_goroutines"], "go collector registered")
+}
+
+// The mutate path observes the admission-latency histogram with the request's
+// kind label on both the success and the error branch.
+func TestMutateObservesDurationHistogram(t *testing.T) {
+	hist := prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "kubetrust_admission_duration_seconds",
+		Help:    "Admission mutation latency in seconds, by workload kind.",
+		Buckets: prometheus.ExponentialBuckets(0.001, 2, 10),
+	}, []string{"kind"})
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(hist)
+
+	srv := &server{stats: stats.NewEngine(10), hist: hist,
+		resolver: nsconfig.ResolverFunc(func(ctx context.Context, ns string) (nsconfig.Settings, error) {
+			return nsconfig.Settings{Enabled: true}, nil
+		})}
+
+	pod := map[string]interface{}{
+		"request": map[string]interface{}{
+			"uid": "u1", "name": "web", "namespace": "prod",
+			"kind": map[string]string{"kind": "Pod"},
+			"object": map[string]interface{}{
+				"metadata": map[string]interface{}{"name": "web"},
+				"spec":     map[string]interface{}{"containers": []interface{}{map[string]interface{}{"name": "a"}}},
+			},
+			"operation": "CREATE",
+		},
+	}
+	body, _ := json.Marshal(pod)
+	w := httptest.NewRecorder()
+	srv.handleMutate(w, httptest.NewRequest("POST", "/mutate", bytes.NewReader(body)))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	// Malformed body: the error branch must observe too (envelope kind fallback).
+	wErr := httptest.NewRecorder()
+	srv.handleMutate(wErr, httptest.NewRequest("POST", "/mutate", bytes.NewReader([]byte("not-json"))))
+	require.Equal(t, http.StatusInternalServerError, wErr.Code)
+
+	samples := map[string]uint64{}
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	for _, mf := range mfs {
+		if mf.GetName() != "kubetrust_admission_duration_seconds" {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			kind := ""
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "kind" {
+					kind = l.GetValue()
+				}
+			}
+			samples[kind] = m.GetHistogram().GetSampleCount()
+		}
+	}
+	assert.Equal(t, uint64(1), samples["Pod"], "success path observed with kind=Pod")
+	assert.Equal(t, uint64(1), samples[""], "error path observed with envelope kind fallback")
 }

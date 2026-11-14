@@ -119,8 +119,13 @@ func (s *Server) handleWorkloads(w http.ResponseWriter, r *http.Request) {
 
 // handleBundle serves the parsed trust bundle. A missing ConfigMap is the one
 // expected not-found state (pre-provision); every other read failure is
-// upstream — 502 bad gateway, never a 500 (fail-open read rule).
+// upstream — 502 bad gateway, never a 500 (fail-open read rule). A nil reader
+// (main skips it when CA_CONFIGMAP_NAMESPACE is unset) degrades to 503.
 func (s *Server) handleBundle(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Bundle == nil {
+		writeError(w, http.StatusServiceUnavailable, "bundle reader not configured")
+		return
+	}
 	info, err := s.deps.Bundle.Read(r.Context())
 	if err != nil {
 		if apierrors.IsNotFound(err) {

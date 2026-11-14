@@ -9,22 +9,76 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"strconv"
+	"sync"
+	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"k8s.io/client-go/informers"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/bundle"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
 	m "github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/mutate"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/stats"
 	admissionv1 "k8s.io/api/admission/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 )
+
+const (
+	admissionAddr        = ":8443"
+	defaultDashboardPort = "8680"
+	// cacheSyncTimeout bounds the startup wait for the shared informer caches;
+	// on timeout we log a warning and serve anyway (fail-open, spec §6.3)
+	// rather than refusing admission traffic.
+	cacheSyncTimeout = 10 * time.Second
+)
+
+// buildServerOpts carries the dashboard-facing switches main parses from the
+// DASHBOARD_* env vars. Version is accepted for future -ldflags wiring but
+// deliberately unused: dashboard.Version stays "dev" for source builds.
+type buildServerOpts struct {
+	DashboardEnabled  bool
+	DashboardPort     string
+	DashboardReadOnly bool
+	Version           string
+}
+
+// runtime is everything main needs to run and shut the process down.
+type runtime struct {
+	stats     *stats.Engine
+	resolver  nsconfig.Resolver
+	informer  *nsconfig.InformerResolver // concrete resolver for dashboard.Deps; nil out-of-cluster
+	registry  *prometheus.Registry
+	hist      *prometheus.HistogramVec
+	admission *http.Server
+	dashboard *http.Server // nil when disabled or no in-cluster config
+	factory   informers.SharedInformerFactory
+	inventory *inventory.Inventory
+	cancel    context.CancelFunc // closes the factory stop channel; main calls it after both servers are down
+}
 
 // server carries the shared dependencies for HTTP handlers.
 type server struct {
 	stats    *stats.Engine
 	resolver nsconfig.Resolver
+	hist     *prometheus.HistogramVec
+}
+
+// observeDuration records admission latency on the shared registry's
+// histogram. A nil histogram (tests building server literals directly) is a
+// no-op.
+func (s *server) observeDuration(kind string, d time.Duration) {
+	if s.hist == nil {
+		return
+	}
+	s.hist.WithLabelValues(kind).Observe(d.Seconds())
 }
 
 func handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -87,11 +141,13 @@ func (s *server) mutateUnderRecover(w http.ResponseWriter, r *http.Request, body
 	defer func() {
 		if rec := recover(); rec != nil {
 			log.Printf("panic serving /mutate: %v", rec)
+			elapsed := time.Since(start)
 			s.stats.Record(stats.Event{
 				Kind: env.Request.Kind.Kind, Name: env.Request.Name, Namespace: env.Request.Namespace,
 				Decision: "error", Reason: fmt.Sprintf("panic: %v", rec),
-				DurationMS: time.Since(start).Milliseconds(),
+				DurationMS: elapsed.Milliseconds(),
 			})
+			s.observeDuration(env.Request.Kind.Kind, elapsed)
 			w.WriteHeader(http.StatusOK)
 			if uid := env.Request.UID; uid != "" {
 				if out, err := allowUnmodified(uid); err == nil {
@@ -127,17 +183,21 @@ func (s *server) mutateUnderRecover(w http.ResponseWriter, r *http.Request, body
 		if ns == "" {
 			ns = env.Request.Namespace
 		}
+		elapsed := time.Since(start)
 		s.stats.Record(stats.Event{Kind: kind, Name: name, Namespace: ns,
 			Decision: "error", Reason: err.Error(),
-			DurationMS: time.Since(start).Milliseconds()})
+			DurationMS: elapsed.Milliseconds()})
+		s.observeDuration(kind, elapsed)
 		sendError(err, w)
 		return
 	}
 
+	elapsed := time.Since(start)
 	s.stats.Record(stats.Event{
 		Kind: meta.Kind, Name: meta.Name, Namespace: meta.Namespace,
-		Decision: string(decision), DurationMS: time.Since(start).Milliseconds(),
+		Decision: string(decision), DurationMS: elapsed.Milliseconds(),
 	})
+	s.observeDuration(meta.Kind, elapsed)
 
 	w.WriteHeader(http.StatusOK)
 	w.Write(resp)
@@ -149,7 +209,9 @@ func sendError(err error, w http.ResponseWriter) {
 	fmt.Fprintf(w, "%s", err)
 }
 
-func newKubeClient() (kubernetes.Interface, error) {
+// newKubeClient builds the in-cluster client. A package var so tests can stub
+// the cluster (fake clientset, or a forced error for the out-of-cluster path).
+var newKubeClient = func() (kubernetes.Interface, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, err
@@ -157,44 +219,205 @@ func newKubeClient() (kubernetes.Interface, error) {
 	return kubernetes.NewForConfig(cfg)
 }
 
-func main() {
-	log.Println("Starting server ...")
+// buildServer assembles the admission server and (in-cluster, when enabled)
+// the dashboard server with their shared stats engine and metrics registry.
+func buildServer(opts buildServerOpts) *runtime {
+	rt := &runtime{stats: stats.NewEngine(1000)}
 
-	certFile := os.Getenv("TLS_CERT_FILE")
-	if certFile == "" {
-		certFile = "./ssl/kubetrust.pem"
-	}
-	keyFile := os.Getenv("TLS_KEY_FILE")
-	if keyFile == "" {
-		keyFile = "./ssl/kubetrust.key"
-	}
-	log.Printf("Using TLS cert: %s, key: %s", certFile, keyFile)
+	// One registry shared by admission metrics and the dashboard /metrics
+	// endpoint: decision counters, go runtime gauges and the admission
+	// latency histogram.
+	rt.registry = prometheus.NewRegistry()
+	rt.hist = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "kubetrust_admission_duration_seconds",
+		Help:    "Admission mutation handling duration in seconds, by workload kind.",
+		Buckets: prometheus.ExponentialBuckets(0.001, 2, 10), // 1ms .. ~0.5s
+	}, []string{"kind"})
+	rt.registry.MustRegister(rt.stats.NewPromCollector(), prometheus.NewGoCollector(), rt.hist)
 
-	srv := &server{stats: stats.NewEngine(1000)}
+	// Stop channel for the shared informer factory: main cancels it only
+	// after both HTTP servers have shut down.
+	factoryCtx, cancel := context.WithCancel(context.Background())
+	rt.cancel = cancel
 
-	// Namespace settings resolver. Outside a cluster (tests, local runs) the
-	// webhook still serves /mutate with default settings.
-	if client, err := newKubeClient(); err != nil {
-		log.Printf("no in-cluster config, using default settings: %v", err)
+	srv := &server{stats: rt.stats, hist: rt.hist}
+
+	// Outside a cluster (tests, local runs) the webhook still serves /mutate
+	// with default settings; the dashboard needs a client, so it stays down.
+	client, err := newKubeClient()
+	if err != nil {
+		log.Printf("no in-cluster config, dashboard disabled, using default settings: %v", err)
 		srv.resolver = nsconfig.ResolverFunc(func(ctx context.Context, ns string) (nsconfig.Settings, error) {
 			return nsconfig.Settings{Enabled: true}, nil
 		})
-	} else {
-		srv.resolver = nsconfig.NewClientResolver(client, 30*time.Second)
+		rt.resolver = srv.resolver
+		rt.admission = newAdmissionServer(srv)
+		return rt
 	}
 
+	// In-cluster: the shared informer factory backs the settings resolver,
+	// the workload inventory and the dashboard. ORDER IS LOAD-BEARING: both
+	// constructors register all their informers eagerly, so factory.Start
+	// must come after them — started first, cache sync would hang forever.
+	cfg := m.GetConfig()
+	factory := informers.NewSharedInformerFactory(client, 30*time.Second)
+	rt.factory = factory
+	informer := nsconfig.NewInformerResolver(factory)
+	rt.informer = informer
+	rt.resolver = informer
+	srv.resolver = informer
+	rt.inventory = inventory.NewInventory(factory, cfg.ConfigMapName, rt.stats)
+
+	factory.Start(factoryCtx.Done())
+
+	syncCtx, syncCancel := context.WithTimeout(factoryCtx, cacheSyncTimeout)
+	defer syncCancel()
+	if !informer.WaitForCacheSync(syncCtx.Done()) || !rt.inventory.WaitForCacheSync(syncCtx.Done()) {
+		log.Printf("warning: informer caches not synced within %s, proceeding fail-open", cacheSyncTimeout)
+	}
+
+	// Bundle reader for the dashboard's certificate inspection. Its namespace
+	// is deployment-specific (CA_CONFIGMAP_NAMESPACE); without it there is no
+	// reader and /api/bundle degrades to a 503.
+	var bundleReader *bundle.Reader
+	if ns := os.Getenv("CA_CONFIGMAP_NAMESPACE"); ns != "" {
+		bundleReader = bundle.NewReader(client, ns, cfg.ConfigMapName, cfg.ConfigMapKey)
+	} else {
+		log.Println("warning: CA_CONFIGMAP_NAMESPACE unset, bundle reader disabled")
+	}
+
+	if opts.DashboardEnabled {
+		port := opts.DashboardPort
+		if port == "" {
+			port = defaultDashboardPort
+		}
+		ds := dashboard.New(dashboard.Deps{
+			Stats:     rt.stats,
+			Resolver:  informer,
+			Inventory: rt.inventory,
+			Bundle:    bundleReader,
+			Client:    client,
+			ReadOnly:  opts.DashboardReadOnly,
+			Registry:  rt.registry,
+		})
+		rt.dashboard = &http.Server{
+			Addr:           ":" + port,
+			Handler:        ds.Handler(),
+			ReadTimeout:    10 * time.Second,
+			WriteTimeout:   10 * time.Second,
+			MaxHeaderBytes: 1 << 20,
+		}
+	}
+
+	rt.admission = newAdmissionServer(srv)
+	return rt
+}
+
+// newAdmissionServer builds the :8443 TLS admission server (behavior
+// unchanged from phase 1 apart from the latency histogram on the handler).
+func newAdmissionServer(srv *server) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)
 	mux.HandleFunc("/mutate", srv.handleMutate)
 	mux.HandleFunc("/healthz", srv.handleHealthz)
 
-	s := &http.Server{
-		Addr:           ":8443",
+	return &http.Server{
+		Addr:           admissionAddr,
 		Handler:        mux,
 		ReadTimeout:    10 * time.Second,
 		WriteTimeout:   10 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	}
+}
 
-	log.Fatal(s.ListenAndServeTLS(certFile, keyFile))
+func envDefault(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envBool(key string, def bool) bool {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		log.Printf("warning: invalid %s %q, using default %v", key, raw, def)
+		return def
+	}
+	return v
+}
+
+func main() {
+	log.Println("Starting server ...")
+
+	certFile := envDefault("TLS_CERT_FILE", "./ssl/kubetrust.pem")
+	keyFile := envDefault("TLS_KEY_FILE", "./ssl/kubetrust.key")
+	log.Printf("Using TLS cert: %s, key: %s", certFile, keyFile)
+
+	rt := buildServer(buildServerOpts{
+		DashboardEnabled:  envBool("DASHBOARD_ENABLED", true),
+		DashboardPort:     envDefault("DASHBOARD_PORT", defaultDashboardPort),
+		DashboardReadOnly: envBool("DASHBOARD_READ_ONLY", false),
+		Version:           dashboard.Version,
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+
+	serveErrs := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		log.Printf("admission server listening on %s (TLS)", rt.admission.Addr)
+		serveErrs <- rt.admission.ListenAndServeTLS(certFile, keyFile)
+	}()
+	if rt.dashboard != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("dashboard server listening on %s", rt.dashboard.Addr)
+			serveErrs <- rt.dashboard.ListenAndServe()
+		}()
+	}
+
+	var serveErr error
+	select {
+	case serveErr = <-serveErrs: // a server died on its own: shut everything down and exit
+	case <-ctx.Done():
+	}
+
+	shutdownServers(rt)
+	wg.Wait()
+
+	if serveErr != nil {
+		log.Fatalf("server error: %v", serveErr)
+	}
+	log.Println("shutdown complete")
+}
+
+// shutdownServers drains the dashboard (3s) then admission (5s), and only
+// then stops the shared informer factory via the runtime's stop channel —
+// informers outliving the HTTP servers keeps dashboard reads consistent
+// while in-flight requests finish.
+func shutdownServers(rt *runtime) {
+	if rt.dashboard != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := rt.dashboard.Shutdown(ctx); err != nil {
+			log.Printf("dashboard shutdown: %v", err)
+		}
+		cancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := rt.admission.Shutdown(ctx); err != nil {
+		log.Printf("admission shutdown: %v", err)
+	}
+	cancel()
+
+	if rt.cancel != nil {
+		rt.cancel()
+	}
 }
