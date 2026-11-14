@@ -61,9 +61,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/workloads", s.handleWorkloads)
 	s.mux.HandleFunc("/api/workloads/", s.handleWorkloadAction) // Task 6
 	s.mux.HandleFunc("/api/bundle", s.handleBundle)
-	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7 (placeholder 501 until then)
+	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7: SSE stream
 	s.mux.HandleFunc("/api/audit", s.handleAudit)
-	s.mux.HandleFunc("/metrics", s.handleMetrics) // Task 8 (placeholder 501)
+	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 until registry wired in Task 8
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

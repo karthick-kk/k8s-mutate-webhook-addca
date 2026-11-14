@@ -144,19 +144,5 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 
 // handleNamespaceMutate and handleWorkloadAction (the Task 6 write routes under
 // /api/namespaces/{name}/... and /api/workloads/{kind}/{ns}/{name}/...) live in
-// handlers_write.go.
-
-// handleEvents is the Task 7 route for the SSE stream with ?since= replay.
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, "event stream arrives in Task 7")
-}
-
-// handleMetrics is the Task 8 route. A nil registry means metrics were never
-// wired: 503 tells scrapers the endpoint exists but is unavailable.
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	if s.deps.Registry == nil {
-		writeError(w, http.StatusServiceUnavailable, "metrics registry not wired")
-		return
-	}
-	writeError(w, http.StatusNotImplemented, "metrics endpoint arrives in Task 8")
-}
+// handlers_write.go; the /api/events SSE stream and /metrics handlers live in
+// handlers_stream.go.

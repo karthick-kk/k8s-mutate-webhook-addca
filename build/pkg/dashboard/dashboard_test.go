@@ -1,11 +1,14 @@
 package dashboard
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
@@ -40,9 +43,13 @@ func newTestEnv(t *testing.T, readOnly bool, objs ...runtime.Object) *testEnv {
 	factory.Start(t.Context().Done())
 	require.True(t, resolver.WaitForCacheSync(t.Context().Done()))
 	require.True(t, inv.WaitForCacheSync(t.Context().Done()))
+	// Wire the metrics registry as main will in Task 8: the stats collector
+	// registered so /metrics serves kubetrust_admission_total.
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(eng.NewPromCollector())
 	srv := New(Deps{
 		Stats: eng, Resolver: resolver, Inventory: inv, Bundle: bundleRdr,
-		Client: cl, ReadOnly: readOnly, Registry: prometheus.NewRegistry(),
+		Client: cl, ReadOnly: readOnly, Registry: reg,
 	})
 	return &testEnv{srv: srv, cl: cl}
 }
@@ -239,4 +246,71 @@ func TestClearExclusionsRemovesAnnotation(t *testing.T) {
 	ns, _ := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
 	_, has := ns.Annotations[nsconfig.AnnotExclusions]
 	assert.False(t, has, "clearing exclusions removes the annotation, not an empty string")
+}
+
+// syncRecorder serializes access to an httptest.ResponseRecorder for the SSE
+// test: the handler goroutine writes frames while assert.Eventually polls the
+// body from the test goroutine, and ResponseRecorder itself is not
+// goroutine-safe.
+type syncRecorder struct {
+	mu  sync.Mutex
+	rec *httptest.ResponseRecorder
+}
+
+func (s *syncRecorder) Body() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec.Body.String()
+}
+
+func (s *syncRecorder) Header() http.Header { return s.rec.Header() }
+
+func (s *syncRecorder) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rec.Write(p)
+}
+
+func (s *syncRecorder) WriteHeader(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rec.WriteHeader(code)
+}
+
+func (s *syncRecorder) Flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rec.Flush()
+}
+
+func TestEventsSSEStreams(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Name: "p", Namespace: "prod", Decision: "injected"})
+
+	w := &syncRecorder{rec: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodGet, "/api/events?since=0", nil)
+	ctx, cancel := context.WithCancel(req.Context())
+	req = req.WithContext(ctx)
+	done := make(chan struct{})
+	go func() { e.srv.Handler().ServeHTTP(w, req); close(done) }()
+
+	assert.Eventually(t, func() bool {
+		body := w.Body()
+		return strings.Contains(body, "data:") && strings.Contains(body, "\"injected\"")
+	}, 4*time.Second, 50*time.Millisecond, "SSE must deliver the recorded event within ~1s poll")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SSE handler must exit on context cancel")
+	}
+}
+
+func TestMetricsEndpoint(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Namespace: "prod", Decision: "injected"})
+	w, _ := e.get(t, "/metrics") // body is text; reuse raw recorder
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "kubetrust_admission_total")
+	assert.Contains(t, w.Body.String(), `decision="injected"`)
 }
