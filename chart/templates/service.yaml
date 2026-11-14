@@ -17,5 +17,11 @@ spec:
     targetPort: {{ .Values.webhook.service.targetPort }}
     protocol: TCP
     name: https
+  {{- if .Values.dashboard.enabled }}
+  - port: {{ .Values.dashboard.service.port }}
+    targetPort: {{ .Values.dashboard.port }}
+    protocol: TCP
+    name: dashboard
+  {{- end }}
   selector:
     {{- include "kubetrust.selectorLabels" . | nindent 4 }}

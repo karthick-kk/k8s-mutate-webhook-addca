@@ -60,6 +60,14 @@ webhook:
     port: 443
     targetPort: 8443
 
+## Dashboard UI/API server (phase 2 backend; UI arrives in phase 3)
+dashboard:
+  enabled: true
+  readOnly: false
+  port: 8680
+  service:
+    port: 80
+
 ## Custom CA certificates to inject into pods
 ## This creates a Secret that will be used by trust-manager's Bundle CRD
 ## The Bundle CRD combines your custom CA with system CAs into a trust bundle ConfigMap

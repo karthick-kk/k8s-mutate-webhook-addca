@@ -30,6 +30,11 @@ spec:
         - name: https
           containerPort: 8443
           protocol: TCP
+        {{- if .Values.dashboard.enabled }}
+        - name: dashboard
+          containerPort: {{ .Values.dashboard.port }}
+          protocol: TCP
+        {{- end }}
         env:
         - name: TLS_CERT_FILE
           value: /etc/webhook/certs/{{ .Values.webhook.tls.certKey }}
@@ -41,6 +46,16 @@ spec:
           value: {{ .Values.webhook.caInjection.configMapKey | quote }}
         - name: CA_CERT_FILENAME
           value: {{ .Values.webhook.caInjection.certFileName | quote }}
+        {{- if .Values.dashboard.enabled }}
+        - name: DASHBOARD_ENABLED
+          value: "true"
+        - name: DASHBOARD_PORT
+          value: {{ .Values.dashboard.port | quote }}
+        - name: DASHBOARD_READ_ONLY
+          value: {{ .Values.dashboard.readOnly | quote }}
+        - name: CA_CONFIGMAP_NAMESPACE
+          value: {{ .Release.Namespace | quote }}
+        {{- end }}
         volumeMounts:
         - name: webhook-certs
           mountPath: /etc/webhook/certs
