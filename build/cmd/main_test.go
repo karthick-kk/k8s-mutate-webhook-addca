@@ -223,6 +223,24 @@ func TestDashboardServerHasNoWriteTimeout(t *testing.T) {
 	assert.Equal(t, 10*time.Second, rt.admission.WriteTimeout, "admission server keeps its 10s write deadline")
 }
 
+// In-cluster with the dashboard opted out (chart off-mode): no inventory and
+// no dashboard server, but the factory's namespace informer keeps backing the
+// admission resolver — the fail-open admission path must be unaffected.
+func TestBuildServerDashboardOptOutSkipsInventory(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	})
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: false})
+	defer rt.cancel() // stop informer goroutines
+
+	assert.Nil(t, rt.dashboard, "dashboard opted out → no dashboard server")
+	assert.Nil(t, rt.inventory, "inventory (and its workload informers) skipped when dashboard is off")
+	assert.NotNil(t, rt.factory, "factory still runs the resolver's namespace informer")
+	require.IsType(t, &nsconfig.InformerResolver{}, rt.resolver, "admission resolver unaffected")
+	assert.NotNil(t, rt.admission, "admission server still wired")
+}
+
 // buildServer always wires the metrics registry: the stats decision collector,
 // the go runtime collector and the admission-latency histogram. Both custom
 // collectors are live — they only emit series once data exists, so the test

@@ -221,6 +221,15 @@ for ev in DASHBOARD_ENABLED DASHBOARD_PORT DASHBOARD_READ_ONLY CA_CONFIGMAP_NAME
     -o "jsonpath={.spec.template.spec.containers[0].env[?(@.name==\"$ev\")].value}")"
   [ -n "$V" ] || fail "deployment env $ev missing"
 done
+# The env name alone is not enough: the chart must actually opt the binary OUT
+# of the dashboard when dashboard.enabled=false (the binary default is true).
+DASH_ENABLED_VALUE="$(kubectl get deployment kubetrust -n "$NS" \
+  -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_ENABLED")].value}')"
+if [ "$DASH_ENABLED_VALUE" = "true" ]; then
+  echo "DASHBOARD ENABLED VALUE OK (DASHBOARD_ENABLED=$DASH_ENABLED_VALUE)"
+else
+  fail "deployment env DASHBOARD_ENABLED='$DASH_ENABLED_VALUE', want 'true'"
+fi
 echo "DASHBOARD ENV OK (DASHBOARD_ENABLED=$(kubectl get deployment kubetrust -n "$NS" -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_ENABLED")].value}'), DASHBOARD_PORT=$(kubectl get deployment kubetrust -n "$NS" -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_PORT")].value}'), DASHBOARD_READ_ONLY=$(kubectl get deployment kubetrust -n "$NS" -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_READ_ONLY")].value}'), CA_CONFIGMAP_NAMESPACE=$(kubectl get deployment kubetrust -n "$NS" -o 'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="CA_CONFIGMAP_NAMESPACE")].value}'))"
 SVC_PORTS="$(kubectl get svc kubetrust -n "$NS" -o jsonpath='{.spec.ports[*].port}')"
 if [ "$SVC_PORTS" = "443 80" ]; then

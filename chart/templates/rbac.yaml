@@ -14,15 +14,19 @@ metadata:
   labels:
     {{- include "kubetrust.labels" . | nindent 4 }}
 rules:
+# Read verbs are always granted (admission path + dashboard reads). The patch
+# verbs the dashboard writes go through are only granted when the dashboard is
+# enabled and not read-only (spec §12: read-only mode removes all write
+# permissions from the RBAC as well).
 - apiGroups: [""]
   resources: ["namespaces"]
-  verbs: ["get", "list", "watch", "patch"]
+  verbs: ["get", "list", "watch"{{- if and .Values.dashboard.enabled (not .Values.dashboard.readOnly) }}, "patch"{{- end }}]
 - apiGroups: [""]
   resources: ["configmaps"]
   verbs: ["get", "list", "watch"]
 - apiGroups: ["apps"]
   resources: ["deployments", "statefulsets", "daemonsets"]
-  verbs: ["get", "list", "watch", "patch"]
+  verbs: ["get", "list", "watch"{{- if and .Values.dashboard.enabled (not .Values.dashboard.readOnly) }}, "patch"{{- end }}]
 - apiGroups: ["batch"]
   resources: ["jobs", "cronjobs"]
   verbs: ["get", "list", "watch"]

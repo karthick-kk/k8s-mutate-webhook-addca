@@ -255,10 +255,11 @@ func buildServer(opts buildServerOpts) *runtime {
 		return rt
 	}
 
-	// In-cluster: the shared informer factory backs the settings resolver,
-	// the workload inventory and the dashboard. ORDER IS LOAD-BEARING: both
-	// constructors register all their informers eagerly, so factory.Start
-	// must come after them — started first, cache sync would hang forever.
+	// In-cluster: the shared informer factory backs the settings resolver, the
+	// workload inventory (dashboard only) and the dashboard. ORDER IS
+	// LOAD-BEARING: the constructors register all their informers eagerly, so
+	// factory.Start must come after them — started first, cache sync would
+	// hang forever.
 	cfg := m.GetConfig()
 	factory := informers.NewSharedInformerFactory(client, 30*time.Second)
 	rt.factory = factory
@@ -266,13 +267,19 @@ func buildServer(opts buildServerOpts) *runtime {
 	rt.informer = informer
 	rt.resolver = informer
 	srv.resolver = informer
-	rt.inventory = inventory.NewInventory(factory, cfg.ConfigMapName, rt.stats)
+	// DASHBOARD_ENABLED=false skips the inventory (and its seven workload
+	// informers) entirely: only the dashboard reads it, and the dashboard
+	// server stays nil in this mode. The resolver's namespace informer is
+	// unaffected — admission still resolves settings through it.
+	if opts.DashboardEnabled {
+		rt.inventory = inventory.NewInventory(factory, cfg.ConfigMapName, rt.stats)
+	}
 
 	factory.Start(factoryCtx.Done())
 
 	syncCtx, syncCancel := context.WithTimeout(factoryCtx, cacheSyncTimeout)
 	defer syncCancel()
-	if !informer.WaitForCacheSync(syncCtx.Done()) || !rt.inventory.WaitForCacheSync(syncCtx.Done()) {
+	if !informer.WaitForCacheSync(syncCtx.Done()) || (rt.inventory != nil && !rt.inventory.WaitForCacheSync(syncCtx.Done())) {
 		log.Printf("warning: informer caches not synced within %s, proceeding fail-open", cacheSyncTimeout)
 	}
 

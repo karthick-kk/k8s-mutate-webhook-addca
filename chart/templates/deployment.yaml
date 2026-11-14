@@ -55,6 +55,11 @@ spec:
           value: {{ .Values.dashboard.readOnly | quote }}
         - name: CA_CONFIGMAP_NAMESPACE
           value: {{ .Release.Namespace | quote }}
+        {{- else }}
+        # Explicit opt-out: without it the binary's default (true) would still
+        # bind :8680 with the write surface, contradicting dashboard.enabled=false.
+        - name: DASHBOARD_ENABLED
+          value: "false"
         {{- end }}
         volumeMounts:
         - name: webhook-certs
