@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -118,4 +119,124 @@ func TestReadOnlyFlagSurfaces(t *testing.T) {
 	e := newTestEnv(t, true)
 	_, out := e.get(t, "/api/summary")
 	assert.Equal(t, true, out["readOnly"])
+}
+
+func (e *testEnv) do(t *testing.T, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return w
+}
+
+func TestEnableDisableNamespace(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+
+	w := e.do(t, http.MethodPost, "/api/namespaces/prod/enable", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	ns, _ := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	assert.Equal(t, nsconfig.LabelValueEnabled, ns.Labels[nsconfig.LabelEnabled])
+
+	w = e.do(t, http.MethodPost, "/api/namespaces/prod/disable", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	ns, _ = e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	_, has := ns.Labels[nsconfig.LabelEnabled]
+	assert.False(t, has, "disable removes the label")
+}
+
+func TestEnableMissingNamespace(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.do(t, http.MethodPost, "/api/namespaces/ghost/enable", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestPutExclusionsValidates(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+
+	w := e.do(t, http.MethodPut, "/api/namespaces/prod/exclusions",
+		`{"entries": ["Deployment/payments", "Job/nightly-*"]}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	ns, _ := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	assert.Equal(t, "Deployment/payments,Job/nightly-*",
+		ns.Annotations[nsconfig.AnnotExclusions])
+
+	w = e.do(t, http.MethodPut, "/api/namespaces/prod/exclusions", `{"entries": ["Deployment/"]}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code, "invalid entry must be rejected before write")
+
+	w = e.do(t, http.MethodPut, "/api/namespaces/prod/exclusions", `{not json`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestPutMountPathsValidates(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+	w := e.do(t, http.MethodPut, "/api/namespaces/prod/mount-paths",
+		`{"paths": [{"mountPath": "/opt/app/ca.pem", "subPath": "ca-certificates.crt"}]}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	ns, _ := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	assert.Contains(t, ns.Annotations[nsconfig.AnnotMountPaths], "/opt/app/ca.pem")
+
+	w = e.do(t, http.MethodPut, "/api/namespaces/prod/mount-paths", `{"paths": []}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code, "empty array is invalid (same rule as the webhook parser)")
+}
+
+func TestRestartDeployment(t *testing.T) {
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: "app", Image: "nginx"}}}}}},
+	)
+	w := e.do(t, http.MethodPost, "/api/workloads/Deployment/prod/web/restart", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	d, _ := e.cl.AppsV1().Deployments("prod").Get(t.Context(), "web", metav1.GetOptions{})
+	ann := d.Spec.Template.Annotations
+	assert.Contains(t, ann, "kubectl.kubernetes.io/restartedAt")
+
+	w = e.do(t, http.MethodPost, "/api/workloads/Job/prod/web/restart", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code, "jobs are not restartable per spec §10.2")
+}
+
+func TestReadOnlyRejectsWrites(t *testing.T) {
+	e := newTestEnv(t, true, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+	w := e.do(t, http.MethodPost, "/api/namespaces/prod/enable", "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	w = e.do(t, http.MethodPut, "/api/namespaces/prod/exclusions", `{"entries": []}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	w = e.do(t, http.MethodPost, "/api/workloads/Deployment/prod/web/restart", "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+func TestAuditRecordsActions(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+	_ = e.do(t, http.MethodPost, "/api/namespaces/prod/enable", "")
+	w, out := e.get(t, "/api/audit")
+	require.Equal(t, http.StatusOK, w.Code)
+	entries := out["entries"].([]any)
+	require.Len(t, entries, 1)
+	first := entries[0].(map[string]any)
+	assert.Equal(t, "namespace.enable", first["action"])
+	assert.Equal(t, "prod", first["target"])
+}
+
+func TestWriteMethodsEnforced(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}})
+	w := e.do(t, http.MethodGet, "/api/namespaces/prod/enable", "")
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, http.MethodPost, w.Header().Get("Allow"))
+	w = e.do(t, http.MethodPost, "/api/namespaces/prod/exclusions", `{"entries": []}`)
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, http.MethodPut, w.Header().Get("Allow"))
+	w = e.do(t, http.MethodGet, "/api/workloads/Deployment/prod/web/restart", "")
+	assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, http.MethodPost, w.Header().Get("Allow"))
+}
+
+func TestClearExclusionsRemovesAnnotation(t *testing.T) {
+	e := newTestEnv(t, false, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+		Annotations: map[string]string{nsconfig.AnnotExclusions: "Deployment/payments"}},
+	})
+	w := e.do(t, http.MethodPut, "/api/namespaces/prod/exclusions", `{"entries": []}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	ns, _ := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	_, has := ns.Annotations[nsconfig.AnnotExclusions]
+	assert.False(t, has, "clearing exclusions removes the annotation, not an empty string")
 }

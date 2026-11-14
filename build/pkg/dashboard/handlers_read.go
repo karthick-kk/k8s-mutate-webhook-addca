@@ -142,17 +142,9 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleNamespaceMutate is the Task 6 route for enable/disable/exclusions/
-// mount-paths under /api/namespaces/{name}/....
-func (s *Server) handleNamespaceMutate(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, "namespace mutations arrive in Task 6")
-}
-
-// handleWorkloadAction is the Task 6 route for workload restarts under
-// /api/workloads/{kind}/{ns}/{name}/restart.
-func (s *Server) handleWorkloadAction(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusNotImplemented, "workload actions arrive in Task 6")
-}
+// handleNamespaceMutate and handleWorkloadAction (the Task 6 write routes under
+// /api/namespaces/{name}/... and /api/workloads/{kind}/{ns}/{name}/...) live in
+// handlers_write.go.
 
 // handleEvents is the Task 7 route for the SSE stream with ?since= replay.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
