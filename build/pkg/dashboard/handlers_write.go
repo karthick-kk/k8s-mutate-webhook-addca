@@ -3,7 +3,9 @@ package dashboard
 import (
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -28,6 +30,41 @@ func requireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
 	writeError(w, http.StatusMethodNotAllowed,
 		fmt.Sprintf("method %s not allowed: use %s", r.Method, method))
 	return false
+}
+
+// crossSiteGuard is the spec §12 cross-site-write protection wrapping the two
+// mutate subtrees (/api/namespaces/{ns}/{action}, /api/workloads/...). A
+// browser write always carries Sec-Fetch-Site and/or Origin, so:
+//   - Sec-Fetch-Site present and not same-origin → 403 (form posts send
+//     same-site/cross-site; the address bar sends none — GETs only);
+//   - else Origin present with a host differing from the request Host → 403.
+//
+// Same-origin curl/port-forward clients send neither header and pass
+// unchanged. Requests carrying a body must declare application/json (charset
+// params allowed) → 415 otherwise; bodyless POSTs (enable/disable/restart)
+// skip that check but stay covered by the browser headers above.
+func crossSiteGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			writeError(w, http.StatusForbidden, "cross-site write rejected")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || !strings.EqualFold(u.Host, r.Host) {
+				writeError(w, http.StatusForbidden, "cross-site write rejected")
+				return
+			}
+		}
+		if r.ContentLength != 0 {
+			mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mt != "application/json" {
+				writeError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // handleNamespaceMutate dispatches /api/namespaces/{name}/{action}:

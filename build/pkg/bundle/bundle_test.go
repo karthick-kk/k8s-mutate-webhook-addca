@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"testing"
@@ -79,6 +80,10 @@ func TestReadEmptyBundle(t *testing.T) {
 	info, err := r.Read(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 0, info.CertCount)
+	// An empty bundle must serialize "certs": [], not null (API consumers).
+	raw, err := json.Marshal(info)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"certs":[]`)
 }
 
 func TestReadNotFound(t *testing.T) {

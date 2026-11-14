@@ -58,6 +58,7 @@ func (r *Reader) Read(ctx context.Context) (*BundleInfo, error) {
 		ConfigMapKey:    r.key,
 		Namespace:       r.namespace,
 		ResourceVersion: cm.ResourceVersion,
+		Certs:           []CertInfo{}, // empty bundle serializes [] not null
 	}
 	raw := cm.Data[r.key]
 	info.Raw = raw

@@ -1,8 +1,10 @@
 package dashboard
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,10 +130,34 @@ func TestReadOnlyFlagSurfaces(t *testing.T) {
 	assert.Equal(t, true, out["readOnly"])
 }
 
+// do mirrors a curl/port-forward client: no Sec-Fetch-Site, no Origin. Bodies
+// declare application/json exactly like the e2e script's PUTs.
 func (e *testEnv) do(t *testing.T, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
-	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	e.srv.Handler().ServeHTTP(w, req)
+	return w
+}
+
+// writeReq is the raw form of do: tests control every header, which the
+// cross-site-write protection tests need (browsers send Sec-Fetch-Site /
+// Origin; curl sends neither).
+func (e *testEnv) writeReq(t *testing.T, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, rdr)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, req)
 	return w
 }
 
@@ -210,6 +236,89 @@ func TestReadOnlyRejectsWrites(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	w = e.do(t, http.MethodPost, "/api/workloads/Deployment/prod/web/restart", "")
 	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+// Spec §12 cross-site-write protection on the two mutate subtrees: browsers
+// always send Sec-Fetch-Site and/or Origin on a write, and a cross-site one
+// is rejected; same-origin curl/port-forward clients send neither and pass
+// unchanged. Requests carrying a body must declare application/json.
+func TestCrossSiteWriteProtection(t *testing.T) {
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod"}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"}},
+	)
+
+	// httptest.NewRequest pins Host "example.com"; Origin http://example.com is the same host.
+	t.Run("SecFetchSite cross-site 403", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Sec-Fetch-Site": "cross-site"})
+		require.Equal(t, http.StatusForbidden, w.Code)
+		assert.Contains(t, w.Body.String(), "cross-site write rejected")
+	})
+	t.Run("SecFetchSite same-site 403", func(t *testing.T) {
+		// same-site = sibling-origin tab (attacker controlled subdomain): still rejected.
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Sec-Fetch-Site": "same-site"})
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+	t.Run("SecFetchSite none 403", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Sec-Fetch-Site": "none"})
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+	t.Run("SecFetchSite same-origin passes", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Sec-Fetch-Site": "same-origin"})
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+	t.Run("Origin host mismatch 403", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Origin": "https://evil.example"})
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Contains(t, w.Body.String(), "cross-site write rejected")
+	})
+	t.Run("Origin null 403", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Origin": "null"})
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+	t.Run("Origin same host 200", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "",
+			map[string]string{"Origin": "http://example.com"})
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+	t.Run("no browser headers curl-style 200", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/namespaces/prod/enable", "", nil)
+		assert.Equal(t, http.StatusOK, w.Code)
+		w = e.writeReq(t, http.MethodPost, "/api/workloads/Deployment/prod/web/restart", "", nil)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+	t.Run("body with wrong Content-Type 415", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPut, "/api/namespaces/prod/exclusions",
+			`{"entries": []}`, map[string]string{"Content-Type": "text/plain"})
+		require.Equal(t, http.StatusUnsupportedMediaType, w.Code)
+		assert.Contains(t, w.Body.String(), "Content-Type must be application/json")
+	})
+	t.Run("body without Content-Type 415", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPut, "/api/namespaces/prod/exclusions", `{"entries": []}`, nil)
+		assert.Equal(t, http.StatusUnsupportedMediaType, w.Code)
+	})
+	t.Run("charset suffix accepted", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPut, "/api/namespaces/prod/exclusions",
+			`{"entries": ["Deployment/x"]}`, map[string]string{"Content-Type": "application/json; charset=utf-8"})
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+	t.Run("protection applies to workload subtree", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodPost, "/api/workloads/Deployment/prod/web/restart", "",
+			map[string]string{"Origin": "https://evil.example"})
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+	t.Run("reads unaffected", func(t *testing.T) {
+		w := e.writeReq(t, http.MethodGet, "/api/summary", "", map[string]string{"Sec-Fetch-Site": "cross-site"})
+		assert.Equal(t, http.StatusOK, w.Code)
+		w = e.writeReq(t, http.MethodGet, "/api/namespaces", "", map[string]string{"Origin": "https://evil.example"})
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
 }
 
 func TestAuditRecordsActions(t *testing.T) {
@@ -304,6 +413,75 @@ func TestEventsSSEStreams(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("SSE handler must exit on context cancel")
 	}
+}
+
+// The runtime must serve SSE streams without severing them (spec §11): a
+// non-zero http.Server WriteTimeout spans the handler lifetime and would cut
+// every stream off at the deadline. This test drives the real handler behind
+// httptest.NewServer — no write deadline — and proves frames keep arriving
+// through separate 1s poll ticks for >2.5s of stream life. (The WriteTimeout
+// wiring itself is asserted in cmd/main_test.go against buildServer.)
+func TestEventsSSEStreamSurvivesMultiplePollTicks(t *testing.T) {
+	e := newTestEnv(t, false)
+	ts := httptest.NewServer(e.srv.Handler())
+	defer ts.Close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/events?since=0", nil)
+	require.NoError(t, err)
+
+	frames := make(chan string, 16)
+	streamErr := make(chan error, 1)
+	go func() {
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			streamErr <- err
+			close(frames)
+			return
+		}
+		defer resp.Body.Close()
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if line, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				frames <- line
+			}
+		}
+		streamErr <- nil
+		close(frames)
+	}()
+
+	// Events recorded after connect: each delivery must ride its own 1s poll
+	// tick, so two deliveries prove the stream stayed open >2.5s.
+	time.Sleep(300 * time.Millisecond)
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Name: "one", Namespace: "prod", Decision: "injected"})
+	time.Sleep(1500 * time.Millisecond)
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Name: "two", Namespace: "prod", Decision: "injected"})
+
+	var got []string
+	deadline := time.After(4 * time.Second)
+collect:
+	for {
+		select {
+		case err := <-streamErr:
+			require.NoError(t, err, "stream severed mid-read")
+		case f, ok := <-frames:
+			if !ok {
+				require.GreaterOrEqual(t, len(got), 2, "connection closed before two poll deliveries")
+				break collect
+			}
+			got = append(got, f)
+			if len(got) >= 2 {
+				break collect
+			}
+		case <-deadline:
+			break collect
+		}
+	}
+	cancel()
+	require.GreaterOrEqual(t, len(got), 2, "stream must deliver both post-connect events via separate poll ticks")
+	require.Contains(t, got[0], `"one"`)
+	require.Contains(t, got[1], `"two"`)
 }
 
 func TestMetricsEndpoint(t *testing.T) {

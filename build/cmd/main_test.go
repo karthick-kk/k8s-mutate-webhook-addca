@@ -204,6 +204,25 @@ func TestBuildServerInClusterWiring(t *testing.T) {
 	}, 10*time.Second, 50*time.Millisecond, "dashboard must serve the seeded namespace once informers sync")
 }
 
+// The dashboard http.Server must have WriteTimeout 0 (spec §11): the write
+// deadline spans the handler lifetime, so any non-zero cap severs every SSE
+// stream (/api/events polls each 1s, heartbeats every 15s) mid-flight. The
+// admission server keeps its 10s deadline — admission responses are a single
+// write, bounded by the request body.
+func TestDashboardServerHasNoWriteTimeout(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	})
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	assert.Zero(t, rt.dashboard.WriteTimeout, "SSE streams must not be severed by a write deadline")
+	assert.Equal(t, 10*time.Second, rt.dashboard.ReadTimeout, "reads stay bounded")
+	assert.Equal(t, 10*time.Second, rt.admission.WriteTimeout, "admission server keeps its 10s write deadline")
+}
+
 // buildServer always wires the metrics registry: the stats decision collector,
 // the go runtime collector and the admission-latency histogram. Both custom
 // collectors are live — they only emit series once data exists, so the test

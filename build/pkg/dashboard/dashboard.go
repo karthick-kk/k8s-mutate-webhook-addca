@@ -57,9 +57,11 @@ func (s *Server) routes() {
 	})
 	s.mux.HandleFunc("/api/summary", s.handleSummary)
 	s.mux.HandleFunc("/api/namespaces", s.handleNamespaces)
-	s.mux.HandleFunc("/api/namespaces/", s.handleNamespaceMutate) // Task 6
+	// Write subtrees get the spec §12 cross-site-write protection; reads, SSE
+	// and /metrics stay open to same-site tooling.
+	s.mux.Handle("/api/namespaces/", crossSiteGuard(http.HandlerFunc(s.handleNamespaceMutate)))
 	s.mux.HandleFunc("/api/workloads", s.handleWorkloads)
-	s.mux.HandleFunc("/api/workloads/", s.handleWorkloadAction) // Task 6
+	s.mux.Handle("/api/workloads/", crossSiteGuard(http.HandlerFunc(s.handleWorkloadAction)))
 	s.mux.HandleFunc("/api/bundle", s.handleBundle)
 	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7: SSE stream
 	s.mux.HandleFunc("/api/audit", s.handleAudit)

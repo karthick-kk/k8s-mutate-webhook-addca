@@ -301,10 +301,14 @@ func buildServer(opts buildServerOpts) *runtime {
 			Registry:  rt.registry,
 		})
 		rt.dashboard = &http.Server{
-			Addr:           ":" + port,
-			Handler:        ds.Handler(),
+			Addr:    ":" + port,
+			Handler: ds.Handler(),
+			// WriteTimeout must stay 0: the write deadline spans the handler
+			// lifetime, so any cap severs every SSE stream (/api/events polls
+			// each 1s, heartbeats every 15s) mid-flight. JSON routes remain
+			// bounded by ReadTimeout plus the request context.
 			ReadTimeout:    10 * time.Second,
-			WriteTimeout:   10 * time.Second,
+			WriteTimeout:   0,
 			MaxHeaderBytes: 1 << 20,
 		}
 	}

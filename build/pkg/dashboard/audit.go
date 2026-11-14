@@ -42,8 +42,9 @@ func NewAudit(history int) *Audit {
 	}
 }
 
-// Record stores an entry and logs one JSON line to stdout so the entry lands
-// in container logs as well as the in-memory ring.
+// Record stores an entry and logs one JSON line to stderr (log.Printf's
+// destination) so the entry lands in container logs as well as the in-memory
+// ring.
 func (a *Audit) Record(action, target, sourceIP string) {
 	entry := AuditEntry{
 		Time:     time.Now(),
