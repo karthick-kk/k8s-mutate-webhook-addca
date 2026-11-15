@@ -25,15 +25,18 @@ spec:
   sources:
   - useDefaultCAs: true
   {{- if .Values.customCA.pem }}
-  # Chart-managed ConfigMap created by configmap.yaml in the release namespace
-  # (the trust namespace), so the Bundle can source it.
+  # Chart-managed ConfigMap created by configmap.yaml in the release
+  # namespace. Sourceable because the documented install location
+  # (kubetrust-system) is the trust namespace (trust-manager.app.trust.namespace);
+  # installing elsewhere requires setting that value to the release namespace.
   - configMap:
       name: custom-ca-certificates
       key: ca.pem
   {{- else if .Values.customCA.existingSecret }}
-  # The user's own ConfigMap, referenced directly: it must already exist in the
-  # trust namespace (trust-manager.app.trust.namespace, default the release
-  # namespace) — the chart neither creates nor copies it.
+  # The user's own ConfigMap, referenced directly: it must already exist in
+  # the trust namespace — trust-manager.app.trust.namespace, which defaults
+  # to kubetrust-system (the chart's documented install location); the chart
+  # neither creates nor copies it.
   - configMap:
       name: {{ .Values.customCA.existingSecret }}
       key: {{ .Values.customCA.existingSecretKey }}

@@ -136,11 +136,11 @@ Expose the dashboard externally. **`dashboard.ingress` and `dashboard.contour` a
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `customCA.pem` | Custom CA certificate content (PEM format); written to the chart-managed `custom-ca-certificates` ConfigMap in the release namespace and added as a Bundle source | `""` |
-| `customCA.existingSecret` | Name of an existing **ConfigMap** holding the CA; used as the Bundle source directly. Must already exist in the trust namespace (`trust-manager.app.trust.namespace`, by default the release namespace) — the chart neither creates nor copies it. Mutually exclusive with `customCA.pem` (setting both fails the render) | `""` |
+| `customCA.existingSecret` | Name of an existing **ConfigMap** holding the CA; used as the Bundle source directly. Must already exist in the trust namespace — `trust-manager.app.trust.namespace`, which defaults to `kubetrust-system` (the chart's documented install location); set that value to your release namespace when installing elsewhere. The chart neither creates nor copies it. Mutually exclusive with `customCA.pem` (setting both fails the render) | `""` |
 | `customCA.existingSecretKey` | Key in the existing ConfigMap holding the CA | `ca.crt` |
 | `customCA.existingSecretKind` | Kind of the object named by `existingSecret`. Only `"ConfigMap"` is supported — trust-manager bundle sources accept only ConfigMaps; `"Secret"` (or any other kind) fails the render | `ConfigMap` |
 
-**Note**: the Bundle source for `customCA.existingSecret` points at the user's object itself, so a missing or misnamed ConfigMap surfaces as `SourceNotFound` on the Bundle (and the trust bundle never syncs). Verify the object exists in the trust namespace before installing.
+**Note**: Bundle sources resolve relative to the trust namespace — `trust-manager.app.trust.namespace`, which the chart defaults to `kubetrust-system` (the documented install location). Install the release into `kubetrust-system` or set that value to your release namespace; otherwise the sources of BOTH paths (`pem` and `existingSecret`) surface as `SourceNotFound` and the trust bundle never syncs. The `existingSecret` source points at the user's object itself, so a missing or misnamed ConfigMap has the same effect — verify it exists in the trust namespace before installing.
 
 ### Certificate Generator
 
@@ -154,7 +154,7 @@ Helm-hook job that generates the webhook TLS certificates when none are provided
 | `certGenerator.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `certGenerator.serviceAccount.create` | Create a service account for the certgen jobs | `true` |
 | `certGenerator.serviceAccount.name` | Service account name (empty → `<fullname>-certgen`) | `""` |
-| `certGenerator.rbac.create` | Create the hook RBAC (secrets Role/Binding and webhook-configuration patch ClusterRole/Binding) shared by the certgen jobs and the trust-manager hook jobs | `true` |
+| `certGenerator.rbac.create` | Create the secrets Role/Binding shared by the certgen jobs and the trust-manager hook jobs (both create/get secrets under the same ServiceAccount); `false` breaks both job sets' secret operations. The webhook-configuration patch ClusterRole/Binding is **not** gated on this flag — it renders whenever either webhook patch job renders | `true` |
 | `certGenerator.resources` | Resource requests/limits for the hook job containers (consumed by the trust-manager cert/patch jobs; certgen job containers carry the same values inline) | small (10m/32Mi requests, 100m/64Mi limits) |
 | `certGenerator.certValidityDays` | Certificate validity in days | `365` |
 

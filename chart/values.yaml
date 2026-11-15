@@ -97,7 +97,10 @@ dashboard:
 customCA:
   ## Option 1: Provide CA certificate content directly
   ## Written to the chart-managed `custom-ca-certificates` ConfigMap (created
-  ## in the release namespace) and referenced as a Bundle source.
+  ## in the release namespace) and referenced as a Bundle source. The Bundle
+  ## can source it because the documented install location (`kubetrust-system`)
+  ## is the trust namespace (trust-manager.app.trust.namespace); when
+  ## installing elsewhere, set that value to the release namespace.
   pem: ""
   # pem: |
   #   -----BEGIN CERTIFICATE-----
@@ -108,8 +111,10 @@ customCA:
   ## Option 2: Reference an EXISTING ConfigMap that already contains the CA.
   ## Mutually exclusive with `pem` — setting both fails the render. The object
   ## is used as the Bundle source directly and must already exist in the trust
-  ## namespace (trust-manager.app.trust.namespace, by default the release
-  ## namespace); the chart neither creates nor copies it.
+  ## namespace — trust-manager.app.trust.namespace, which defaults to
+  ## `kubetrust-system` (the chart's documented install location); set that
+  ## value to your release namespace when installing elsewhere. The chart
+  ## neither creates nor copies the object.
   existingSecret: ""
   existingSecretKey: "ca.crt"
 
@@ -136,10 +141,13 @@ certGenerator:
     name: ""  # If empty, will use generated name
   
   ## RBAC for certificate generation
-  ## Covers the hook RBAC shared by BOTH job sets (secrets Role/Binding and the
-  ## webhook-configuration patch ClusterRole/Binding): the certgen jobs AND the
-  ## trust-manager hook jobs (which reuse the certgen ServiceAccount). Setting
-  ## create=false removes it entirely and breaks both job sets.
+  ## Creates the secrets Role/Binding (create/get/patch secrets in the release
+  ## namespace) shared by BOTH job sets: the certgen jobs AND the trust-manager
+  ## hook jobs, which reuse the certgen ServiceAccount. Setting create=false
+  ## removes that Role and breaks both job sets' secret operations. NOTE: the
+  ## webhook-configuration patch ClusterRole/Binding is NOT gated on this
+  ## flag — it renders whenever either webhook patch job renders (certgen
+  ## path or trustManager.enabled).
   rbac:
     create: true
 
