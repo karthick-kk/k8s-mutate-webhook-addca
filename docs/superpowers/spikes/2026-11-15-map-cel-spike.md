@@ -124,6 +124,20 @@ from `.Values.webhook.caInjection` (chart/values.yaml):
 | `configMap: Object...volumes.configMap{ name: "kubetrust-bundle" ... }` | `.Values.webhook.caInjection.configMapName` | `kubetrust-bundle` |
 | `items: [...configMap.items{ key: "ca-certificates.crt" ...}]` | `.Values.webhook.caInjection.configMapKey` | `ca-certificates.crt` |
 | `items: [...configMap.items{ path: "ca-certificates.crt" ...}]` | `.Values.webhook.caInjection.certFileName` | `ca-certificates.crt` |
+| Binding `matchResources.namespaceSelector.matchLabels: {kubetrust: enabled}` | `.Values.webhook.namespaceSelector.matchLabels` | `kubetrust: enabled` |
+
+**Ruling on the 4th point (binding namespace selector):** the bindings YAML
+below pins `matchLabels: {kubetrust: enabled}` literally, and this spike's
+G12 recommended either pinning matchLabels only or verifying
+`matchExpressions` before templating it through — while the Task 2 brief
+listed the namespace selector among the values-parameterization points.
+Ruled in favor of the brief: the chart templates the binding's
+`namespaceSelector.matchLabels` from `.Values.webhook.namespaceSelector.matchLabels`
+so both engines read the same selector (the webhook's
+MutatingWebhookConfiguration template already forwards the whole selector
+object), and `matchExpressions` fails the render in map mode until its
+runtime behavior on MAP bindings is verified. At chart defaults the rendered
+bindings are byte-identical to the YAML below.
 
 These must also stay aligned with the trust-manager Bundle target key
 (`chart/templates/trust-bundle.yaml` pins `target.configMap.key:

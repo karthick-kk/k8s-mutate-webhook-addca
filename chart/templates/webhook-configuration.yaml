@@ -1,3 +1,12 @@
+{{- /* Engine-mode enum guard: anything but exactly "webhook" or "map" fails
+       the render LOUDLY instead of silently deploying zero admission
+       resources (an exact-match typo like "Map" would otherwise pass both
+       mode gates below and install a chart that admits nothing). Both
+       admission templates carry this check — neither gate alone is a
+       sufficient validation site. */}}
+{{- if and (ne .Values.engine.mode "webhook") (ne .Values.engine.mode "map") }}
+{{- fail "engine.mode must be \"webhook\" or \"map\"" }}
+{{- end }}
 {{- /* Webhook-mode only: in map mode admission is enforced by the
        MutatingAdmissionPolicy resources (mutatingadmissionpolicy.yaml) and no
        MutatingWebhookConfiguration is created. */}}

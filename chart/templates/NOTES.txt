@@ -36,7 +36,9 @@ To learn more about the release, try:
 ⚠️  WARNING: engine.mode=map is set, but this cluster does NOT serve
    admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (requires Kubernetes >= 1.36).
    NO admission resources were installed — pods will be admitted UNMUTATED.
-   To restore injection, upgrade with: helm upgrade {{ .Release.Name }} --set engine.mode=webhook
+   To restore injection (point <chart> at this chart's source — local path or
+   repository reference):
+   helm upgrade {{ .Release.Name }} <chart> -n {{ .Release.Namespace }} --reuse-values --set engine.mode=webhook
 {{- end }}
 {{- else }}
 
@@ -80,7 +82,7 @@ To learn more about the release, try:
    kubectl get pod test-pod -n default -o yaml | grep -A 10 volumeMounts
 
    You should see the CA certificates mounted at /etc/ssl/certs/
-   {{- if eq .Values.engine.mode "map" }}
+   {{- if and (eq .Values.engine.mode "map") (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy") }}
    (map mode: wait ~30s after install/upgrade for the API server's policy
    refresh before creating the test pod)
    {{- end }}

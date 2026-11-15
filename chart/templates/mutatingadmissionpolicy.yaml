@@ -29,6 +29,12 @@
        Binding namespaceSelector: matchLabels only (spike G12 — binding
        matchExpressions is schema-valid but its runtime behavior was not
        verified on 1.36, so the chart refuses to forward it in map mode). */}}
+{{- /* Engine-mode enum guard (mirrors webhook-configuration.yaml): anything
+       but exactly "webhook" or "map" fails the render LOUDLY — a silent
+       zero-admission install is the unacceptable failure mode. */}}
+{{- if and (ne .Values.engine.mode "webhook") (ne .Values.engine.mode "map") }}
+{{- fail "engine.mode must be \"webhook\" or \"map\"" }}
+{{- end }}
 {{- /* G12 guard: a matchExpressions selector is silently dropped by the
        pinned matchLabels-only binding, which would leave namespaces the
        operator believes are covered unmutated — fail loudly instead. The
