@@ -211,8 +211,14 @@ func TestStatusTransitionRecordsEvent(t *testing.T) {
 		return findStatus(t, inv, "Deployment", "web", "prod") == StatusProtected
 	}, 3*time.Second, 20*time.Millisecond)
 
-	evs := eng.Recent(0, 10)
-	require.Len(t, evs, 1, "exactly one transition event: missing→protected")
+	// The event is recorded by the informer's handler goroutine, which may lag
+	// the store update the Eventually above observes — poll the ring itself.
+	var evs []stats.Event
+	assert.Eventually(t, func() bool {
+		evs = eng.Recent(0, 10)
+		return len(evs) == 1
+	}, 3*time.Second, 20*time.Millisecond, "exactly one transition event: missing→protected")
+	require.Len(t, evs, 1)
 	assert.Equal(t, "injected", evs[0].Decision)
 	assert.Equal(t, "inventory", evs[0].Engine)
 	assert.Equal(t, "Deployment", evs[0].Kind)
