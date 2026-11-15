@@ -118,7 +118,7 @@ The webhook admission endpoint (:8443) and the dashboard share one Service.
 
 ### Dashboard Exposure
 
-Expose the dashboard externally. **`dashboard.ingress` and `dashboard.contour` are mutually exclusive** — enabling both fails the Helm render. The admission endpoint (:8443) is never exposed; only the dashboard service port is routed. The TLS secret must be provided by you.
+Expose the dashboard externally. **`dashboard.ingress` and `dashboard.contour` are mutually exclusive** — enabling both fails the Helm render (even when `dashboard.enabled=false`; the misconfiguration stays loud). Exposure requires `dashboard.enabled=true` (the default): with it `false`, no Ingress or HTTPProxy is rendered at all — there is no dashboard backend to route to. The admission endpoint (:8443) is never exposed; only the dashboard service port is routed. The TLS secret must be provided by you.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
@@ -135,10 +135,12 @@ Expose the dashboard externally. **`dashboard.ingress` and `dashboard.contour` a
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `customCA.pem` | Custom CA certificate content (PEM format); written to the `custom-ca-certificates` ConfigMap and synced into the bundle | `""` |
-| `customCA.existingSecret` | Name of an existing secret/ConfigMap holding the CA (ignores `customCA.pem`) | `""` |
-| `customCA.existingSecretKey` | Key in the existing secret holding the CA | `ca.crt` |
-| `customCA.existingSecretKind` | Kind of `existingSecret`: `"ConfigMap"` (synced into the bundle as a source) or `"Secret"` (referenced by workloads directly — not bundle-eligible, so no Bundle source is rendered) | `ConfigMap` |
+| `customCA.pem` | Custom CA certificate content (PEM format); written to the chart-managed `custom-ca-certificates` ConfigMap in the release namespace and added as a Bundle source | `""` |
+| `customCA.existingSecret` | Name of an existing **ConfigMap** holding the CA; used as the Bundle source directly. Must already exist in the trust namespace (`trust-manager.app.trust.namespace`, by default the release namespace) — the chart neither creates nor copies it. Mutually exclusive with `customCA.pem` (setting both fails the render) | `""` |
+| `customCA.existingSecretKey` | Key in the existing ConfigMap holding the CA | `ca.crt` |
+| `customCA.existingSecretKind` | Kind of the object named by `existingSecret`. Only `"ConfigMap"` is supported — trust-manager bundle sources accept only ConfigMaps; `"Secret"` (or any other kind) fails the render | `ConfigMap` |
+
+**Note**: the Bundle source for `customCA.existingSecret` points at the user's object itself, so a missing or misnamed ConfigMap surfaces as `SourceNotFound` on the Bundle (and the trust bundle never syncs). Verify the object exists in the trust namespace before installing.
 
 ### Certificate Generator
 
@@ -152,8 +154,11 @@ Helm-hook job that generates the webhook TLS certificates when none are provided
 | `certGenerator.image.pullPolicy` | Image pull policy | `IfNotPresent` |
 | `certGenerator.serviceAccount.create` | Create a service account for the certgen jobs | `true` |
 | `certGenerator.serviceAccount.name` | Service account name (empty → `<fullname>-certgen`) | `""` |
-| `certGenerator.rbac.create` | Create RBAC for the certgen jobs | `true` |
+| `certGenerator.rbac.create` | Create the hook RBAC (secrets Role/Binding and webhook-configuration patch ClusterRole/Binding) shared by the certgen jobs and the trust-manager hook jobs | `true` |
+| `certGenerator.resources` | Resource requests/limits for the hook job containers (consumed by the trust-manager cert/patch jobs; certgen job containers carry the same values inline) | small (10m/32Mi requests, 100m/64Mi limits) |
 | `certGenerator.certValidityDays` | Certificate validity in days | `365` |
+
+**Note on shared hook resources**: the certgen ServiceAccount, the secrets Role/Binding and the webhook-configuration patch ClusterRole/Binding are shared with the trust-manager hook jobs (which run under the same ServiceAccount). They render whenever **either** the certgen jobs need them (`certGenerator.enabled` with no user-provided TLS) **or** `trustManager.enabled` is set — so `certGenerator.enabled=false` or `webhook.tls.existingSecret` still yields a working trust-manager install path.
 
 ### Trust Manager
 
@@ -162,7 +167,7 @@ Helm-hook job that generates the webhook TLS certificates when none are provided
 | `trustManager.enabled` | Install trust-manager as a subchart | `true` |
 | `trustManager.patchJob.kubectlImage` | Shell-less kubectl image used by the post-install patch job (waits for trust-manager readiness and replaces its validating webhook `failurePolicy` with `Ignore` so the Bundle hook is not denied) | `registry.k8s.io/kubectl:v1.33.4` |
 
-**Note on `trust-manager.crds.enabled`**: the chart sets `trust-manager.crds.enabled=false` on purpose. The Bundle CRD is installed from the parent chart's `crds/` directory instead of the subchart templates — Helm applies `crds/` before every template and hook on install and upgrade, which removes the fresh-cluster race where the Bundle CR is validated against a CRD that does not exist yet. Leave this at the default; flipping it on would define the CRD twice.
+**Note on `trust-manager.crds.enabled`**: the chart sets `trust-manager.crds.enabled=false` on purpose. The Bundle CRD is installed from the parent chart's `crds/` directory instead of the subchart templates — Helm applies `crds/` before every template and hook on install and upgrade, which removes the fresh-cluster race where the Bundle CR is validated against a CRD that does not exist yet. Leave this at the default; flipping it on would define the CRD twice. Also note that Helm never upgrades or deletes `crds/` content on upgrade or uninstall — if a future chart version bumps the CRD schema, apply the updated file manually (`kubectl apply -f chart/crds/`).
 
 **Note on `trust-manager.*` (subchart) defaults**: `trust-manager.app.trust.namespace` pins the trust source namespace to `kubetrust-system`; `trust-manager.app.webhook.tls.approverPolicy.enabled` is `false` (approver-policy CRD is not required); `trust-manager.crds.enabled` is `false` (see above). You can configure trust-manager further by adding values under the `trust-manager` key — see the [trust-manager documentation](https://github.com/cert-manager/trust-manager) for available options.
 
@@ -171,7 +176,7 @@ Helm-hook job that generates the webhook TLS certificates when none are provided
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `namespace.skipCreation` | Skip creating the release namespace template (set `true` when using `helm install --create-namespace`) | `false` |
-| `targetNamespaces` | Array of namespaces to create (unless they already exist) and label for mutation | `[]` |
+| `targetNamespaces` | Namespaces to create and label for mutation. Namespaces that ALREADY EXIST are **not** labeled — label them manually: `kubectl label ns <name> kubetrust=enabled trust=enabled` | `[]` |
 | `commonLabels` | Labels applied to all chart resources | `{}` |
 | `commonAnnotations` | Annotations applied to all chart resources | `{}` |
 
@@ -314,7 +319,11 @@ kubectl label namespace default kubetrust=enabled
 kubectl label namespace production kubetrust=enabled
 ```
 
-Or use the `targetNamespaces` value to automatically create and label namespaces during installation.
+Or use the `targetNamespaces` value to automatically create and label namespaces during installation. Note the limitation: **only newly created namespaces get labeled**. A namespace that already exists (e.g. `default`) is left untouched by the chart — label it manually:
+
+```bash
+kubectl label ns <name> kubetrust=enabled trust=enabled
+```
 
 ## Verifying the Installation
 

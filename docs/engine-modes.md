@@ -45,7 +45,7 @@ The Overview page's webhook health card (replica view, p50/p95/p99, error %) is 
 
 - Admission latency widgets are replaced by an "engine: MAP" state.
 - The Events page is driven by inventory watch events (e.g. "workload gained CA mount") instead of per-decision admission events, which are less immediate and have no decision reason.
-- `/metrics` remains available for Prometheus users; HA stats remain per-replica in both modes (default install is 1 replica).
+- `/metrics` remains available for Prometheus users. The only HA-sensitive numbers in either mode are the **inventory stats** (pod/workload counts each replica observes), which stay per-replica in both modes (default install is 1 replica); MAP mode has no admission stats at all — no latency percentiles, error rate, or per-decision events.
 
 If admission latency visibility matters to you, stay on webhook mode.
 

@@ -29,13 +29,25 @@ To learn more about the release, try:
 
 {{- if .Values.targetNamespaces }}
 
-✅ The following namespaces have been automatically labeled:
+✅ Namespaces listed in targetNamespaces are created when they do not exist and labeled automatically. Namespaces that ALREADY EXIST are NOT labeled — the chart cannot label them. Run for each one below that existed before this install:
+
+   kubectl label namespace <name> kubetrust=enabled trust=enabled
+{{- /* NOTES renders after the release is applied, so a namespace created by
+       this release already carries kubetrust=enabled; only pre-existing,
+       still-unlabeled namespaces need the manual command. */}}
 {{- range .Values.targetNamespaces }}
-   - {{ . }}
+{{- $ns := lookup "v1" "Namespace" "" . }}
+{{- $nsLabels := dict }}
+{{- if $ns }}
+{{- $nsLabels = get (get $ns "metadata" | default dict) "labels" | default dict }}
+{{- end }}
+{{- if not (eq (get $nsLabels "kubetrust") "enabled") }}
+   kubectl label namespace {{ . }} kubetrust=enabled trust=enabled
+{{- end }}
 {{- end }}
 {{- else }}
 
-⚠️  No namespaces have been automatically labeled. Label namespaces manually to enable mutation.
+⚠️  No namespaces were labeled automatically. Label namespaces manually to enable mutation.
 {{- end }}
 
 🧪 To test the webhook, deploy a pod in a labeled namespace:

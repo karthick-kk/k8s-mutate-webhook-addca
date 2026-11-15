@@ -150,7 +150,7 @@ helm install kubetrust ./chart \
 | `customCA.pem`                      | Custom CA certificate (PEM format) | `""`                |
 | `webhook.caInjection.configMapName` | ConfigMap with CA bundle           | `kubetrust-bundle`  |
 | `webhook.caInjection.configMapKey`  | Key in ConfigMap                   | `ca-certificates.crt` |
-| `targetNamespaces`                  | Namespaces to auto-label           | `[]`                |
+| `targetNamespaces`                  | Namespaces to create and label (existing ones must be labeled manually) | `[]`                |
 
 📖 **Full configuration reference**: See [chart/values.yaml](chart/values.yaml)
 
