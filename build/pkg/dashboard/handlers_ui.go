@@ -700,7 +700,11 @@ func bundleCertViews(info *bundle.BundleInfo, now time.Time) []bundleCertView {
 }
 
 // expiryPercent returns the remaining validity lifetime as a percent, clamped
-// to 0-100; a degenerate window (notAfter <= notBefore) reads as 0.
+// to 0-100; a degenerate window (notAfter <= notBefore) reads as 0. The ratio
+// is computed in float64: time.Duration is int64 nanoseconds, and the classic
+// `left * 100 / total` form overflows once the remaining lifetime passes
+// ~1067 days (int64 max ≈ 9.2e18ns) — exactly the range fresh root/intermediate
+// CAs live in — wrapping the width negative.
 func expiryPercent(notBefore, notAfter, now time.Time) int {
 	total := notAfter.Sub(notBefore)
 	if total <= 0 {
@@ -713,7 +717,14 @@ func expiryPercent(notBefore, notAfter, now time.Time) int {
 	if left >= total {
 		return 100
 	}
-	return int(left * 100 / total)
+	pct := int(float64(left) / float64(total) * 100)
+	if pct < 0 {
+		return 0
+	}
+	if pct > 100 {
+		return 100
+	}
+	return pct
 }
 
 // bundleBanner builds the expiry warning banner: the worst severity wins

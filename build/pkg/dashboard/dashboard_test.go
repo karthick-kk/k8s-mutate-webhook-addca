@@ -1561,22 +1561,31 @@ func TestWorkloadYamlFragmentTruncates(t *testing.T) {
 
 // --- Task 6: trust bundle, events, audit and settings pages ---
 
-// testCertPEM returns a PEM block for a self-signed CA certificate with the
-// given CN expiring in the given days (mirrors pkg/bundle's fixture maker).
-func testCertPEM(t *testing.T, cn string, days int) []byte {
+// testCertPEMValid returns a PEM block for a self-signed CA certificate with
+// the given CN and explicit validity window (mirrors pkg/bundle's fixture
+// maker).
+func testCertPEMValid(t *testing.T, cn string, notBefore, notAfter time.Time) []byte {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 1024)
 	require.NoError(t, err)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: cn},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Duration(days) * 24 * time.Hour),
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
 		IsCA:         true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	require.NoError(t, err)
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// testCertPEM returns a PEM block for a self-signed CA certificate with the
+// given CN expiring in the given days (mirrors pkg/bundle's fixture maker).
+func testCertPEM(t *testing.T, cn string, days int) []byte {
+	t.Helper()
+	return testCertPEMValid(t, cn, time.Now().Add(-time.Hour),
+		time.Now().Add(time.Duration(days)*24*time.Hour))
 }
 
 // bundleConfigMap builds the trust-bundle ConfigMap fixture: three certs
@@ -1658,6 +1667,49 @@ func TestBundlePageRenders(t *testing.T) {
 	assert.Contains(t, body, `data-rv="42"`)
 	assert.Contains(t, body, "trust-bundle.pem")
 	assert.Contains(t, body, "kubetrust-system")
+}
+
+// TestExpiryPercentLongLived is the countdown-bar overflow regression: the
+// naive `left * 100 / total` form wraps int64 once the remaining lifetime
+// passes ~1067 days (2×10³ days of nanoseconds × 100 exceeds int64 max) —
+// typical for fresh root/intermediate CAs with multi-year validity. A
+// ten-year CA with ~55% of its life left must read a sane positive percent.
+func TestExpiryPercentLongLived(t *testing.T) {
+	now := time.Now()
+	pct := expiryPercent(now.Add(-1650*24*time.Hour), now.Add(2000*24*time.Hour), now)
+	assert.GreaterOrEqual(t, pct, 54, "55%% of lifetime must remain (float64 math, no wrap)")
+	assert.LessOrEqual(t, pct, 55)
+
+	// Full range sanity while at it: degenerate windows clamp, fresh certs
+	// read 100.
+	assert.Equal(t, 0, expiryPercent(now, now, now), "degenerate window")
+	assert.Equal(t, 0, expiryPercent(now.Add(time.Hour), now, now), "expired window")
+	assert.Equal(t, 100, expiryPercent(now, now.Add(3650*24*time.Hour), now), "untouched validity")
+}
+
+// TestBundlePageLongLivedCert renders the overflow end to end: a ten-year CA
+// with two millennia of validity left must produce a non-negative, sane bar
+// width and aria-label percent (the wrapped value previously produced
+// `style="width: -N%"` — invalid CSS that pegged the bar full).
+func TestBundlePageLongLivedCert(t *testing.T) {
+	now := time.Now()
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "trust-bundle", Namespace: "kubetrust-system", ResourceVersion: "7",
+		},
+		Data: map[string]string{"trust-bundle.pem": string(testCertPEMValid(t, "long-ca",
+			now.Add(-1650*24*time.Hour), now.Add(2000*24*time.Hour)))},
+	}
+	e := newTestEnv(t, false, cm)
+	w := e.getRaw(t, "/?page=bundle")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	assert.NotContains(t, body, `width: -`, "bar width must never go negative")
+	assert.NotContains(t, body, "remaining: -", "aria-label percent must never go negative")
+	assert.Regexp(t, `class="cert-bar-fill" style="width: 5[0-9]%"`, body,
+		"~55%% of the ten-year lifetime must remain")
+	assert.Contains(t, body, `<span class="chip chip-success">ok</span>`)
 }
 
 // TestBundlePageEmptyState: a missing bundle ConfigMap (the /api/bundle 404

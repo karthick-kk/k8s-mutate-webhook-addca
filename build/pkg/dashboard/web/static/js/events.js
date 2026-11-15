@@ -35,6 +35,18 @@
     return n;
   }
 
+  // Sprite icons are SVG — needs the SVG namespace when built client-side
+  // (same helper as dash.js; this page is deliberately dash.js-free).
+  function iconUse(id) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('aria-hidden', 'true');
+    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', '/static/icons/icons.svg#' + id);
+    svg.appendChild(use);
+    return svg;
+  }
+
   function pad(n) {
     return String(n).padStart(2, '0');
   }
@@ -114,6 +126,7 @@
       var td = el('td');
       td.colSpan = 7;
       var box = el('div', 'empty-state');
+      box.appendChild(iconUse('i-pulse')); // same face as the server-rendered state
       box.appendChild(el('p', null, ''));
       td.appendChild(box);
       empty.appendChild(td);
@@ -170,7 +183,9 @@
       btn.setAttribute('aria-label', on ? 'Resume live event updates' : 'Pause live event updates');
     }
     if (on) {
-      if (badge) {
+      // The badge stays hidden until the first event actually buffers —
+      // "0 paused" is noise.
+      if (badge && buffer.length > 0) {
         badge.hidden = false;
         badge.textContent = buffer.length + ' paused';
       }
@@ -203,6 +218,7 @@
     }
     var badge = $('ev-paused-badge');
     if (badge) {
+      badge.hidden = false;
       badge.textContent = buffer.length + ' paused';
     }
   }

@@ -38,11 +38,12 @@
       name.textContent = info.configMapName || '—';
     }
     if (meta) {
-      // Rebuilt wholesale (textContent on the container): the mono spans are
-      // presentation only.
-      meta.textContent = 'namespace ' + (info.namespace || '—') +
-        ' · key ' + (info.configMapKey || '—') +
-        ' · ' + (info.certCount || 0) + ' certs';
+      // Rebuilt node-by-node (textContent on each — never innerHTML) so the
+      // key filename keeps its mono span after a refresh.
+      meta.textContent = '';
+      meta.appendChild(dash.el('span', null, 'namespace ' + (info.namespace || '—') + ' · key '));
+      meta.appendChild(dash.el('span', 'mono', info.configMapKey || '—'));
+      meta.appendChild(dash.el('span', null, ' · ' + (info.certCount || 0) + ' certs'));
     }
     if (rv) {
       rv.textContent = 'last changed: resourceVersion ' + (info.resourceVersion || '—');

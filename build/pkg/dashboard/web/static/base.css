@@ -971,6 +971,12 @@ dialog.confirm-dialog::backdrop {
   min-height: 1.5em; /* reserve height: no layout shift on late-arriving data */
 }
 
+/* Hidden attribute wins over any component display rule (a chip marked
+   hidden must actually collapse) — global, not page-local. */
+[hidden] {
+  display: none !important;
+}
+
 /* ---------- Namespaces page (task 4) ---------- */
 
 /* Table loading skeleton bars (extend .skeleton with per-column widths). */
@@ -1280,12 +1286,6 @@ dialog.confirm-dialog::backdrop {
 /* SSE trigger sink: processes frames, renders nothing (task-3 pattern). */
 .ev-sink {
   display: none;
-}
-
-/* Hidden-attribute beats the chip's display rule (the paused-count badge is
-   a chip that must collapse when empty). */
-[hidden] {
-  display: none !important;
 }
 
 /* ---------- Audit page (task 6) ---------- */
