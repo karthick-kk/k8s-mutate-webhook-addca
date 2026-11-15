@@ -29,23 +29,23 @@ outside `tokens.css`.** Both themes defined once: `:root` (light) +
 `[data-theme="dark"]` overrides. The sidebar keeps its navy palette in both
 themes via the `--sidebar-*` group.
 
-### Color — light theme (`:root` default)
+### Color — light theme (`:root`, the toggle's secondary variant)
 
 | Token | Value | Use |
 |---|---|---|
-| `--color-bg` | `#f4f5f7` | page background |
+| `--color-bg` | `#f2f2f3` | page background |
 | `--color-surface` | `#ffffff` | cards, panels, table, header |
-| `--color-surface-alt` | `#f0f2f5` | table header row, hover fills |
-| `--color-text` | `#24292f` | primary text (AA 13.0:1 on surface) |
-| `--color-text-muted` | `#57606a` | secondary text, labels (AA 6.7:1) |
-| `--color-border` | `#d0d7de` | hairlines, table borders |
-| `--color-border-strong` | `#8c959f` | input borders, hovered hairlines |
-| `--color-primary` | `#1f6feb` | actions, links, active nav (AA 4.6:1 with white text) |
-| `--color-primary-hover` | `#1a5cc7` | button hover |
-| `--color-primary-soft` | `#e2effd` | selected chip/table row tint |
+| `--color-surface-alt` | `#ececed` | table header row, hover fills |
+| `--color-text` | `#222426` | primary text (AA 15.7:1 on surface) |
+| `--color-text-muted` | `#5f6368` | secondary text, labels (AA 6.0:1 on surface, 5.4:1 on page bg) |
+| `--color-border` | `#d5d6d7` | hairlines, table borders |
+| `--color-border-strong` | `#8a8d90` | input borders, hovered hairlines |
+| `--color-primary` | `#0e6b6b` | deep-teal action fills (AA 6.3:1 with white text) |
+| `--color-primary-hover` | `#0a5656` | button hover |
+| `--color-primary-soft` | `#dcf0f0` | selected chip/table row tint |
 | `--color-on-primary` | `#ffffff` | text/icons on primary fills |
-| `--color-link` | `#1a5cc7` | inline links (AA 6.2:1 on surface, 5.7:1 on page bg — darker than the action blue, which fails AA on the page bg at 4.25:1) |
-| `--color-info-text` | `#1a5cc7` | info-chip text on primary-soft (AA 5.3:1) |
+| `--color-link` | `#0b5c5c` | inline links (AA 7.8:1 on surface, 7.0:1 on page bg) |
+| `--color-info-text` | `#0b5c5c` | info-chip text on primary-soft (AA 6.6:1) |
 
 Semantic set (reserved — see Usage rules):
 
@@ -54,30 +54,30 @@ Semantic set (reserved — see Usage rules):
 | success | `--color-success` `#116933` | `#ddf3e4` | `#a3d9b7` | protected / ok |
 | warning | `--color-warning` `#8a5a00` | `#fdf1d6` | `#ecd39a` | warning / expiry < 30 d |
 | danger | `--color-danger` `#b3261e` | `#fbe5e3` | `#efb1ac` | error / missing / expiry < 7 d |
-| neutral | `--color-neutral` `#57606a` | `#eaeef2` | `#d0d7de` | excluded / disabled |
+| neutral | `--color-neutral` `#5f6368` | `#ececee` | `#d5d6d7` | excluded / disabled |
 
-### Color — dark theme (`[data-theme="dark"]`)
+### Color — dark theme (`[data-theme="dark"]`, the DEFAULT)
 
 | Token | Value | Use |
 |---|---|---|
-| `--color-bg` | `#151b23` | page background |
-| `--color-surface` | `#1d242e` | cards, panels, table, header |
-| `--color-surface-alt` | `#242e3a` | table header row, hover fills |
-| `--color-text` | `#e6edf3` | primary text (AA 12.9:1 on surface) |
-| `--color-text-muted` | `#99a4b0` | secondary text (AA 5.9:1 on surface) |
-| `--color-border` | `#2f3a46` | hairlines |
-| `--color-border-strong` | `#465362` | input borders |
-| `--color-primary` | `#316dca` | action fills (AA 4.9:1 with white text) |
-| `--color-primary-hover` | `#3f7fd9` | button hover |
-| `--color-primary-soft` | `#1c3550` | selected chip/row tint |
-| `--color-on-primary` | `#ffffff` | text/icons on primary fills |
-| link accent | `#58a6ff` (`--color-link`) | inline links (AA 6.2:1 on surface, 6.9:1 on page bg) |
-| info chip text | `#58a6ff` (`--color-info-text`) | info chip on primary-soft (AA 5.0:1) |
+| `--color-bg` | `#1e2124` | page background (neutral charcoal) |
+| `--color-surface` | `#26292d` | cards, panels, table, header |
+| `--color-surface-alt` | `#2d3034` | table header row, hover fills |
+| `--color-text` | `#e9eaeb` | primary text (AA 11.9:1 on surface, 13.5:1 on bg) |
+| `--color-text-muted` | `#a3a7ac` | secondary text (AA 6.0:1 on surface) |
+| `--color-border` | `#383c41` | hairlines |
+| `--color-border-strong` | `#4d5257` | input borders |
+| `--color-primary` | `#1fa8a8` | bright-teal action fills (AA 5.8:1 with on-primary `#102020`) |
+| `--color-primary-hover` | `#2bc0c0` | button hover |
+| `--color-primary-soft` | `#10302f` | selected chip/row tint |
+| `--color-on-primary` | `#102020` | near-black text/icons on the bright-teal fill |
+| link accent | `#4fd1d1` (`--color-link`) | inline links (AA 7.8:1 on surface, 8.8:1 on page bg) |
+| info chip text | `#4fd1d1` (`--color-info-text`) | info chip on primary-soft (AA 7.7:1) |
 
 Semantic dark: success text `#56d364` on bg `#12351f` border `#1e5a30`;
 warning text `#dbb457` on `#3a2d10` border `#6b5416`; danger text `#f2685f`
-on `#3d1a18` border `#6e2c28`; neutral text `#99a4b0` on `#263040` border
-`#3d4b5c`. Chips pair the color token with its `*-chip-bg` / `*-chip-border`
+on `#3d1a18` border `#6e2c28`; neutral text `#a3a7ac` on `#2e3237` border
+`#43474c`. Chips pair the color token with its `*-chip-bg` / `*-chip-border`
 companions (`--color-success-chip-bg`, etc.) — never hand-mix.
 
 ### Danger action & backdrop (both themes)
@@ -96,17 +96,17 @@ while staying AA.
 page behind drawers/dialogs — a non-text overlay token with no AA text
 requirement; text on top of it lives on the surface beneath.
 
-### Color — sidebar (both themes)
+### Color — sidebar (both themes, neutral dark charcoal)
 
 | Token | Value | Use |
 |---|---|---|
-| `--sidebar-bg` | `#16222e` | sidebar fill (dark navy, both themes) |
-| `--sidebar-hover` | `#1f3040` | nav item hover |
-| `--sidebar-active` | `#27405a` | active nav item fill |
-| `--sidebar-active-text` | `#ffffff` | active nav label (AA 10.7:1) |
-| `--sidebar-text` | `#c6d3e0` | nav labels, logo text (AA 9.4:1) |
-| `--sidebar-muted` | `#8fa3b6` | engine badge label (AA 4.7:1) |
-| `--sidebar-border` | `#2c4257` | separators, badge outline |
+| `--sidebar-bg` | `#17191b` | sidebar fill (near-black charcoal, both themes) |
+| `--sidebar-hover` | `#222528` | nav item hover |
+| `--sidebar-active` | `#2e3237` | active nav item fill |
+| `--sidebar-active-text` | `#ffffff` | active nav label (AA 13.0:1) |
+| `--sidebar-text` | `#d3d5d8` | nav labels, logo text (AA 11.9:1) |
+| `--sidebar-muted` | `#8f9398` | engine badge label (AA 5.7:1) |
+| `--sidebar-border` | `#2c2f32` | separators, badge outline |
 
 ### Type
 

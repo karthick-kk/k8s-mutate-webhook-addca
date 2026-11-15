@@ -1522,11 +1522,14 @@ func TestWorkloadsPagePreselectsFilters(t *testing.T) {
 	assert.Regexp(t, `id="wl-search"[^>]*value="web"`, body)
 
 	// Unrecognized values normalize to no filter: the controls render their
-	// defaults and the rows query carries nothing.
+	// defaults and the rows query carries nothing. (Scoped to the status
+	// chips: the theme toggle legitimately renders aria-pressed="true" —
+	// dark is the default theme.)
 	w = e.getRaw(t, "/?page=workloads&kind=Bogus&status=Bogus")
 	body = w.Body.String()
 	assert.Contains(t, body, `hx-get="/ui/fragments/workloads"`)
-	assert.NotContains(t, body, `aria-pressed="true"`)
+	assert.NotRegexp(t, `data-wl-status="[a-z]+"[^>]*aria-pressed="true"`, body)
+	assert.Regexp(t, `data-wl-status="protected"\s+aria-pressed="false"`, body)
 	assert.NotContains(t, body, `<option value="Deployment" selected`)
 
 	// A namespace the resolver does not know normalizes to All namespaces.
@@ -2018,20 +2021,21 @@ func TestIndexPageTitles(t *testing.T) {
 }
 
 // TestThemeToggleAccessibility covers the theme-toggle contract (task brief
-// item 1): the button renders the light default (aria-pressed="false",
-// "Switch to dark theme"), the inline sync script flips both aria-pressed and
-// aria-label for both themes and persists the choice, and the pre-paint
-// bootstrap sits in <head> so a persisted theme applies before first paint
-// (no flash). Also covers the skip link (brief item 4): it targets the
-// content main, which is focusable via tabindex="-1".
+// item 1): the button renders the dark default (aria-pressed="true",
+// "Switch to light theme" — dark is the 2026-11-15 palette-revision default),
+// the inline sync script flips both aria-pressed and aria-label for both
+// themes and persists the choice, and the pre-paint bootstrap sits in <head>
+// so a persisted theme applies before first paint (no flash). Also covers the
+// skip link (brief item 4): it targets the content main, which is focusable
+// via tabindex="-1".
 func TestThemeToggleAccessibility(t *testing.T) {
 	e := newTestEnv(t, false)
 	body := e.getRaw(t, "/").Body.String()
 
-	// Default (light) state matches the markup so first paint and the
+	// Default (dark) state matches the markup so first paint and the
 	// accessibility tree agree before the sync script runs.
 	assert.Contains(t, body,
-		`<button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false" aria-label="Switch to dark theme">`)
+		`<button id="theme-toggle" class="icon-btn" type="button" aria-pressed="true" aria-label="Switch to light theme">`)
 
 	// The sync script updates both attributes for both themes and persists.
 	assert.Contains(t, body, `btn.setAttribute("aria-pressed", dark ? "true" : "false");`)

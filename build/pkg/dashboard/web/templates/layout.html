@@ -9,14 +9,17 @@
   <link rel="stylesheet" href="/static/uplot.min.css">
   <script>
     // Apply the persisted theme before first paint (no flash). Defaults to
-    // the Portainer scheme: light content + dark sidebar (spec §10.1).
+    // the dark charcoal scheme (Portainer reference, 2026-11-15 palette
+    // revision); the toggle still switches to the light variant.
     (function () {
       try {
         var t = localStorage.getItem("kubetrust-theme");
-        if (t === "dark" || t === "light") {
-          document.documentElement.dataset.theme = t;
-        }
-      } catch (e) { /* storage unavailable: keep the light default */ }
+        document.documentElement.dataset.theme = t === "light" ? "light" : "dark";
+      } catch (e) {
+        // storage unavailable: still apply the dark default explicitly so the
+        // toggle's state and the rendered theme agree
+        document.documentElement.dataset.theme = "dark";
+      }
     })();
   </script>
 </head>
@@ -40,7 +43,7 @@
   <div class="shell">
     <header class="topbar">
       <h1 class="page-title">{{.Title}}</h1>
-      <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false" aria-label="Switch to dark theme">
+      <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="true" aria-label="Switch to light theme">
         <svg class="icon icon-sun" aria-hidden="true"><use href="/static/icons/icons.svg#i-sun"></use></svg>
         <svg class="icon icon-moon" aria-hidden="true"><use href="/static/icons/icons.svg#i-moon"></use></svg>
       </button>

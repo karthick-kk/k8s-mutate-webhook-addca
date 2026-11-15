@@ -1,35 +1,38 @@
 /*
  * kubetrust dashboard design tokens — the single source of truth for every
  * color, spacing, radius, shadow, font size and duration (DESIGN.md, spec
- * §10.3). No raw hex outside this file. Light theme is :root; the theme
- * toggle sets data-theme="dark" on <html> for the dark overrides. The
- * sidebar keeps its navy palette in both themes.
+ * §10.3). No raw hex outside this file.
+ *
+ * Palette (2026-11-15 revision, user brief): neutral charcoal greys with a
+ * teal accent, matching the Portainer dark reference — NOT the earlier
+ * blue-tinted slate. Dark is the default theme (bootstrap in layout.html);
+ * the toggle sets data-theme="light" for the light variant. The sidebar is
+ * neutral dark charcoal in both themes.
  *
  * Undefined-by-design: per-component values live here as tokens too, so
  * base.css stays free of literals.
  */
 
 :root {
-  /* Surfaces & text (light content theme) */
-  --color-bg: #f4f5f7;
+  /* Surfaces & text (light theme, neutral grey) */
+  --color-bg: #f2f2f3;
   --color-surface: #ffffff;
-  --color-surface-alt: #f0f2f5;
-  --color-text: #24292f;
-  --color-text-muted: #57606a;
-  --color-border: #d0d7de;
-  --color-border-strong: #8c959f;
+  --color-surface-alt: #ececed;
+  --color-text: #222426;
+  --color-text-muted: #5f6368;
+  --color-border: #d5d6d7;
+  --color-border-strong: #8a8d90;
 
-  /* Action (primary blue is the only action color) */
-  --color-primary: #1f6feb;
-  --color-primary-hover: #1a5cc7;
-  --color-primary-soft: #e2effd;
+  /* Action (deep teal — the only action color; white text 6.4:1) */
+  --color-primary: #0e6b6b;
+  --color-primary-hover: #0a5656;
+  --color-primary-soft: #dcf0f0;
   --color-on-primary: #ffffff;
-  /* Links are darker than the action blue: #1a5cc7 holds AA on both the page
-     background (5.66:1) and surfaces (6.18:1); #1f6feb fails on the page bg. */
-  --color-link: #1a5cc7;
-  /* Info chip text: darker than --color-primary to hold AA on the soft fill
-     (5.29:1 on #e2effd). */
-  --color-info-text: #1a5cc7;
+  /* Links: #0b5c5c holds AA on the page background (7.0:1) and surfaces
+     (7.8:1). */
+  --color-link: #0b5c5c;
+  /* Info chip text: same teal family on the soft fill (6.6:1 on #dcf0f0). */
+  --color-info-text: #0b5c5c;
 
   /* Semantic set — RESERVED (DESIGN.md usage rules):
      green = protected/ok, amber = warning/expiry < 30d,
@@ -43,22 +46,22 @@
   --color-danger: #b3261e;
   --color-danger-chip-bg: #fbe5e3;
   --color-danger-chip-border: #efb1ac;
-  --color-neutral: #57606a;
-  --color-neutral-chip-bg: #eaeef2;
-  --color-neutral-chip-border: #d0d7de;
+  --color-neutral: #5f6368;
+  --color-neutral-chip-bg: #ececee;
+  --color-neutral-chip-border: #d5d6d7;
 
-  /* Danger action (destructive confirm buttons) */
+  /* Danger action (destructive confirm buttons; white text 5.02:1) */
   --color-danger-action: #c93c37;
   --color-danger-action-hover: #b02e26;
 
-  /* Sidebar — dark navy in BOTH themes (spec §10.1) */
-  --sidebar-bg: #16222e;
-  --sidebar-hover: #1f3040;
-  --sidebar-active: #27405a;
+  /* Sidebar — neutral dark charcoal in BOTH themes (Portainer reference) */
+  --sidebar-bg: #17191b;
+  --sidebar-hover: #222528;
+  --sidebar-active: #2e3237;
   --sidebar-active-text: #ffffff;
-  --sidebar-text: #c6d3e0;
-  --sidebar-muted: #8fa3b6;
-  --sidebar-border: #2c4257;
+  --sidebar-text: #d3d5d8;
+  --sidebar-muted: #8f9398;
+  --sidebar-border: #2c2f32;
 
   /* Type */
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
@@ -116,10 +119,10 @@
   --radius-pill: 999px;
 
   /* Elevation */
-  --shadow-1: 0 1px 2px rgb(16 24 32 / 0.08), 0 1px 3px rgb(16 24 32 / 0.10);
-  --shadow-2: 0 4px 12px rgb(16 24 32 / 0.16);
-  --shadow-3: -8px 0 24px rgb(16 24 32 / 0.28);
-  --backdrop: rgb(16 24 32 / 0.45);
+  --shadow-1: 0 1px 2px rgb(20 20 22 / 0.08), 0 1px 3px rgb(20 20 22 / 0.10);
+  --shadow-2: 0 4px 12px rgb(20 20 22 / 0.16);
+  --shadow-3: -8px 0 24px rgb(20 20 22 / 0.28);
+  --backdrop: rgb(10 10 12 / 0.45);
 
   /* Motion — 150–200ms ease-out, nothing over 250ms (spec §10.3) */
   --dur-fast: 150ms;
@@ -133,22 +136,25 @@
   --z-toast: 300;
 }
 
-/* Dark content theme — sidebar tokens intentionally unchanged. */
+/* Dark theme — neutral charcoal (Portainer dark reference), the DEFAULT.
+   Sidebar tokens unchanged (already charcoal in both themes). */
 [data-theme="dark"] {
-  --color-bg: #151b23;
-  --color-surface: #1d242e;
-  --color-surface-alt: #242e3a;
-  --color-text: #e6edf3;
-  --color-text-muted: #99a4b0;
-  --color-border: #2f3a46;
-  --color-border-strong: #465362;
+  --color-bg: #1e2124;
+  --color-surface: #26292d;
+  --color-surface-alt: #2d3034;
+  --color-text: #e9eaeb;
+  --color-text-muted: #a3a7ac;
+  --color-border: #383c41;
+  --color-border-strong: #4d5257;
 
-  --color-primary: #316dca;
-  --color-primary-hover: #3f7fd9;
-  --color-primary-soft: #1c3550;
-  --color-on-primary: #ffffff;
-  --color-link: #58a6ff;
-  --color-info-text: #58a6ff; /* 4.96:1 on the dark soft fill */
+  /* Bright teal action with near-black text (5.8:1) — matches the
+     reference's teal accents on charcoal. */
+  --color-primary: #1fa8a8;
+  --color-primary-hover: #2bc0c0;
+  --color-primary-soft: #10302f;
+  --color-on-primary: #102020;
+  --color-link: #4fd1d1; /* 8.8:1 on bg, 7.8:1 on surface */
+  --color-info-text: #4fd1d1; /* 7.4:1 on the dark soft fill */
 
   --color-success: #56d364;
   --color-success-chip-bg: #12351f;
@@ -159,9 +165,9 @@
   --color-danger: #f2685f;
   --color-danger-chip-bg: #3d1a18;
   --color-danger-chip-border: #6e2c28;
-  --color-neutral: #99a4b0;
-  --color-neutral-chip-bg: #263040;
-  --color-neutral-chip-border: #3d4b5c;
+  --color-neutral: #a3a7ac;
+  --color-neutral-chip-bg: #2e3237;
+  --color-neutral-chip-border: #43474c;
 
   /* Danger action keeps the light-theme red: #e5695e failed AA with white
      text (3.22:1). Hover lightens (dark-theme convention) while staying AA
