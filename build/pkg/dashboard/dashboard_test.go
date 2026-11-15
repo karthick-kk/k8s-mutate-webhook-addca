@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -122,6 +123,101 @@ func TestBundleNotFound(t *testing.T) {
 	e := newTestEnv(t, false) // no ConfigMap
 	w, _ := e.get(t, "/api/bundle")
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// trustBundlePodSpec is a pod spec carrying the injected CA volume; inventory
+// classifies workloads with it as Protected, without it as Missing.
+func trustBundlePodSpec() corev1.PodSpec {
+	return corev1.PodSpec{Volumes: []corev1.Volume{{Name: "ca-certificates",
+		VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{
+			LocalObjectReference: corev1.LocalObjectReference{Name: "trust-bundle"}}}}}}
+}
+
+// listWorkloads issues GET /api/workloads<query> and decodes the typed
+// snapshot. It fails the test on any non-200: the filter contract answers
+// invalid values with an empty result set, never an error status (spec §11).
+func listWorkloads(t *testing.T, e *testEnv, query string) []inventory.Workload {
+	t.Helper()
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/workloads"+query, nil))
+	require.Equal(t, http.StatusOK, w.Code, "query %q must never be an error status", query)
+	var out struct {
+		Workloads []inventory.Workload `json:"workloads"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out), "body: %s", w.Body.String())
+	return out.Workloads
+}
+
+// TestWorkloadsFilters covers the /api/workloads query matrix (spec §11):
+// kind/namespace/status are case-insensitive exact matches, q is a
+// case-insensitive name substring, filters AND together, no params returns
+// everything, and an unknown status value yields an empty result set (still
+// HTTP 200) because the UI sends chip states freely. Expected names follow
+// the inventory order (namespace, kind, name).
+func TestWorkloadsFilters(t *testing.T) {
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels:      map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
+			Annotations: map[string]string{nsconfig.AnnotExclusions: "DaemonSet/agent"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "staging",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}}},
+		// prod: protected Deployment "web", missing Job "sync", excluded DaemonSet "agent"
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "sync", Namespace: "prod"},
+			Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "prod"},
+			Spec: appsv1.DaemonSetSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		// staging: missing Deployment "web2"
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web2", Namespace: "staging"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+	)
+
+	names := func(query string) []string {
+		t.Helper()
+		wls := listWorkloads(t, e, query)
+		out := make([]string, 0, len(wls))
+		for _, wl := range wls {
+			out = append(out, wl.Name)
+		}
+		return out
+	}
+
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"agent", "web", "sync", "web2"}},           // no params → all
+		{"?kind=Deployment", []string{"web", "web2"}},            // exact match
+		{"?kind=deployment", []string{"web", "web2"}},            // case-insensitive
+		{"?kind=JOB", []string{"sync"}},                          // case-insensitive
+		{"?kind=StatefulSet", []string{}},                        // exact, no match
+		{"?namespace=staging", []string{"web2"}},                 // exact match
+		{"?namespace=STAGING", []string{"web2"}},                 // case-insensitive
+		{"?namespace=ghost", []string{}},                         // no match
+		{"?status=Missing", []string{"sync", "web2"}},            // exact match
+		{"?status=missing", []string{"sync", "web2"}},            // case-insensitive
+		{"?status=Protected", []string{"web"}},                   // exact match
+		{"?status=Excluded", []string{"agent"}},                  // exact match
+		{"?status=Bogus", []string{}},                            // invalid → empty set, not 400
+		{"?q=eb", []string{"web", "web2"}},                       // substring
+		{"?q=SYNC", []string{"sync"}},                            // case-insensitive substring
+		{"?q=zzz", []string{}},                                   // substring, no match
+		{"?kind=deployment&namespace=staging", []string{"web2"}}, // AND semantics
+		{"?kind=job&status=missing", []string{"sync"}},           // AND semantics
+		{"?kind=deployment&q=2", []string{"web2"}},               // AND with q
+		{"?status=protected&namespace=staging", []string{}},      // AND, no match
+	}
+	for _, tc := range cases {
+		t.Run("query="+tc.query, func(t *testing.T) {
+			assert.Equal(t, tc.want, names(tc.query))
+		})
+	}
+
+	// An empty result set serializes as [] (not null): filtering runs before
+	// the empty-array normalization so clients iterate unconditionally.
+	require.NotNil(t, listWorkloads(t, e, "?status=Bogus"), "invalid status must yield [] not null")
+	require.NotNil(t, listWorkloads(t, e, "?q=zzz"), "no-match q must yield [] not null")
 }
 
 func TestReadOnlyFlagSurfaces(t *testing.T) {

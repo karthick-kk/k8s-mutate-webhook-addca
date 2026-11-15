@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -106,11 +107,59 @@ func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"namespaces": out})
 }
 
+// statusFilters maps the lowercased ?status= value to its inventory status.
+// Anything unrecognized matches nothing: the UI sends chip states freely, so
+// an unknown status must yield an empty result set rather than a 400
+// (spec §11 — validation errors are for write endpoints).
+var statusFilters = map[string]inventory.Status{
+	"protected": inventory.StatusProtected,
+	"missing":   inventory.StatusMissing,
+	"excluded":  inventory.StatusExcluded,
+}
+
+// filterWorkloads applies the /api/workloads query filters to a snapshot:
+// kind/namespace/status are case-insensitive exact matches, q a
+// case-insensitive substring on name; every provided filter ANDs with the
+// rest and empty values mean "no filter". An unrecognized status returns nil,
+// which handleWorkloads normalizes to an empty JSON array (never 400).
+func filterWorkloads(in []inventory.Workload, kind, namespace, status, q string) []inventory.Workload {
+	var wantStatus inventory.Status
+	if status != "" {
+		st, ok := statusFilters[strings.ToLower(status)]
+		if !ok {
+			return nil
+		}
+		wantStatus = st
+	}
+	needle := strings.ToLower(q)
+	out := make([]inventory.Workload, 0, len(in))
+	for _, wl := range in {
+		if kind != "" && !strings.EqualFold(wl.Kind, kind) {
+			continue
+		}
+		if namespace != "" && !strings.EqualFold(wl.Namespace, namespace) {
+			continue
+		}
+		if status != "" && wl.Status != wantStatus {
+			continue
+		}
+		if needle != "" && !strings.Contains(strings.ToLower(wl.Name), needle) {
+			continue
+		}
+		out = append(out, wl)
+	}
+	return out
+}
+
 // handleWorkloads returns the inventory snapshot, already sorted by the
-// inventory (namespace, kind, name). An empty snapshot serializes as [] not
-// null so clients can iterate unconditionally.
+// inventory (namespace, kind, name), narrowed by the spec §11 query filters
+// (kind, namespace, status, q — see filterWorkloads). Filtering runs before
+// the empty-array normalization, so an empty or fully-filtered snapshot
+// serializes as [] not null and clients can iterate unconditionally.
 func (s *Server) handleWorkloads(w http.ResponseWriter, r *http.Request) {
-	workloads := s.deps.Inventory.Workloads()
+	query := r.URL.Query()
+	workloads := filterWorkloads(s.deps.Inventory.Workloads(),
+		query.Get("kind"), query.Get("namespace"), query.Get("status"), query.Get("q"))
 	if workloads == nil {
 		workloads = []inventory.Workload{}
 	}
