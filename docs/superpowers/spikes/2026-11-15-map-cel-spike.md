@@ -106,20 +106,29 @@ Mutations are a list of `{patchType: ApplyConfiguration|JSONPatch, ...}`.
 
 ## The pinned architecture (final YAML, verbatim)
 
-Three policies + three bindings. Binding shape (same for all three):
+Three policies + three bindings. Binding shape (same for all three, verbatim
+below): `policyName` + `matchResources.namespaceSelector.matchLabels:
+{kubetrust: enabled}`.
 
-```yaml
-apiVersion: admissionregistration.k8s.io/v1
-kind: MutatingAdmissionPolicyBinding
-metadata:
-  name: kubetrust-inject-pod
-spec:
-  policyName: kubetrust-inject-pod
-  matchResources:
-    namespaceSelector:
-      matchLabels:
-        kubetrust: enabled
-```
+### Chart parameterization points (review amendment — CRITICAL for Task 2)
+
+The CEL literals below pin the bundle ConfigMap to the CHART defaults, not the
+webhook's Go defaults (the spike originally verified with the Go defaults
+`trust-bundle` / `trust-bundle.pem` from `build/pkg/mutate/mutate.go`; the
+chart ALWAYS overrides them via env, so those literals would mount a
+nonexistent ConfigMap in MAP mode). Task 2 must template these three values
+from `.Values.webhook.caInjection` (chart/values.yaml):
+
+| CEL literal (in the volume JSONPatch below) | Template from | Chart default |
+|---|---|---|
+| `configMap: Object...volumes.configMap{ name: "kubetrust-bundle" ... }` | `.Values.webhook.caInjection.configMapName` | `kubetrust-bundle` |
+| `items: [...configMap.items{ key: "ca-certificates.crt" ...}]` | `.Values.webhook.caInjection.configMapKey` | `ca-certificates.crt` |
+| `items: [...configMap.items{ path: "ca-certificates.crt" ...}]` | `.Values.webhook.caInjection.certFileName` | `ca-certificates.crt` |
+
+These must also stay aligned with the trust-manager Bundle target key
+(`chart/templates/trust-bundle.yaml` pins `target.configMap.key:
+ca-certificates.crt`). The literals are inert strings in CEL — the
+substitution is docs-only and needed no cluster re-verification.
 
 ### Policy 1 — Pods (`kubetrust-inject-pod`)
 
@@ -222,9 +231,9 @@ spec:
           value: Object.spec.volumes{
             name: "ca-certificates",
             configMap: Object.spec.volumes.configMap{
-              name: "trust-bundle",
+              name: "kubetrust-bundle",
               items: [Object.spec.volumes.configMap.items{
-                key: "trust-bundle.pem",
+                key: "ca-certificates.crt",
                 path: "ca-certificates.crt"
               }],
               defaultMode: 420
@@ -233,45 +242,298 @@ spec:
         }]
 ```
 
-### Policy 2 — Deployment / StatefulSet / DaemonSet / Job (`kubetrust-inject-workload`)
+### Policy 2 — Deployment / StatefulSet / DaemonSet / Job (`kubetrust-inject-workload`) — full YAML, verbatim as applied
 
-Identical to Policy 1 except:
+Identical shape to Policy 1; every path nests under `spec.template.spec` and
+the apply-config nesting adds the `template:` level. Transcribed from what
+was applied on-cluster (`/tmp/map-spike/final-workload.yaml`), with the two
+bundle literals substituted per the parameterization note above.
 
-- `matchConstraints`: `apiGroups: ["apps", "batch"]`, `resources:
-  ["deployments", "statefulsets", "daemonsets", "jobs"]`
-- name: `kubetrust-inject-workload`
-- Every `/spec/` JSON-Patch path becomes `/spec/template/spec/...`
-- Every `object.spec.X` becomes `object.spec.template.spec.X`
-- Apply-config type names nest accordingly:
-  `Object.spec{template: Object.spec.template{spec:
-  Object.spec.template.spec{...}}}` with constructors named
-  `Object.spec.template.spec.containers`,
-  `Object.spec.template.spec.containers.volumeMounts`,
-  `Object.spec.template.spec.initContainers`,
-  `Object.spec.template.spec.initContainers.volumeMounts`,
-  `Object.spec.template.spec.volumes`,
-  `Object.spec.template.spec.volumes.configMap`,
-  `Object.spec.template.spec.volumes.configMap.items`.
-- volumeMounts are constructed as
-  `Object.spec.template.spec.containers.volumeMounts{...}` etc.
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: kubetrust-inject-workload
+spec:
+  failurePolicy: Ignore
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["apps", "batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["deployments", "statefulsets", "daemonsets", "jobs"]
+  variables:
+  - name: excluded
+    expression: >-
+      has(namespaceObject.metadata.annotations) &&
+      'kubetrust.io/exclude-workloads' in namespaceObject.metadata.annotations ?
+      namespaceObject.metadata.annotations['kubetrust.io/exclude-workloads']
+        .split(',')
+        .map(e, e.trim())
+        .exists(e,
+          e.startsWith(object.kind + '/') &&
+          (e.substring(object.kind.size() + 1).endsWith('*') ?
+            object.metadata.name.startsWith(e.substring(object.kind.size() + 1, e.size() - 1)) :
+            object.metadata.name == e.substring(object.kind.size() + 1))) :
+      false
+  - name: volumePresent
+    expression: >-
+      has(object.spec.template.spec.volumes) &&
+      object.spec.template.spec.volumes.exists(v, v.name == 'ca-certificates')
+  - name: skip
+    expression: variables.excluded || variables.volumePresent
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        variables.skip ? Object{} :
+        Object{
+          spec: Object.spec{
+            template: Object.spec.template{
+              spec: Object.spec.template.spec{
+                containers: object.spec.template.spec.containers.map(c,
+                  Object.spec.template.spec.containers{
+                    name: c.name,
+                    volumeMounts: [
+                      Object.spec.template.spec.containers.volumeMounts{
+                        name: "ca-certificates",
+                        mountPath: "/etc/ssl/certs/",
+                        readOnly: true
+                      },
+                      Object.spec.template.spec.containers.volumeMounts{
+                        name: "ca-certificates",
+                        mountPath: "/var/lib/ca-certificates/ca-bundle.pem",
+                        subPath: "ca-certificates.crt",
+                        readOnly: true
+                      }
+                    ]
+                  })
+              }
+            }
+          }
+        }
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        (variables.skip || !has(object.spec.template.spec.initContainers)) ? Object{} :
+        Object{
+          spec: Object.spec{
+            template: Object.spec.template{
+              spec: Object.spec.template.spec{
+                initContainers: object.spec.template.spec.initContainers.map(c,
+                  Object.spec.template.spec.initContainers{
+                    name: c.name,
+                    volumeMounts: [
+                      Object.spec.template.spec.initContainers.volumeMounts{
+                        name: "ca-certificates",
+                        mountPath: "/etc/ssl/certs/",
+                        readOnly: true
+                      },
+                      Object.spec.template.spec.initContainers.volumeMounts{
+                        name: "ca-certificates",
+                        mountPath: "/var/lib/ca-certificates/ca-bundle.pem",
+                        subPath: "ca-certificates.crt",
+                        readOnly: true
+                      }
+                    ]
+                  })
+              }
+            }
+          }
+        }
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.skip ? [] :
+        (has(object.spec.template.spec.volumes) ? [] :
+          [JSONPatch{op: "add", path: "/spec/template/spec/volumes", value: []}]) +
+        [JSONPatch{
+          op: "add",
+          path: "/spec/template/spec/volumes/-",
+          value: Object.spec.template.spec.volumes{
+            name: "ca-certificates",
+            configMap: Object.spec.template.spec.volumes.configMap{
+              name: "kubetrust-bundle",
+              items: [Object.spec.template.spec.volumes.configMap.items{
+                key: "ca-certificates.crt",
+                path: "ca-certificates.crt"
+              }],
+              defaultMode: 420
+            }
+          }
+        }]
+```
 
-### Policy 3 — CronJob (`kubetrust-inject-cronjob`)
+### Policy 3 — CronJob (`kubetrust-inject-cronjob`) — full YAML, verbatim as applied
 
-Identical to Policy 1 except:
+Identical shape; paths nest under `spec.jobTemplate.spec.template.spec`. Note
+the apply-config nesting depth (five `Object.*` levels) and the type-name
+prefix `Object.spec.jobTemplate.spec.template.spec.*` on every constructor
+(G2). Transcribed from what was applied on-cluster
+(`/tmp/map-spike/final-cronjob.yaml`), with the two bundle literals
+substituted per the parameterization note above.
 
-- `matchConstraints`: `apiGroups: ["batch"]`, `resources: ["cronjobs"]`
-- name: `kubetrust-inject-cronjob`
-- JSON-Patch paths: `/spec/jobTemplate/spec/template/spec/...`
-- CEL object paths: `object.spec.jobTemplate.spec.template.spec.X`
-- Apply-config nesting:
-  `Object.spec{jobTemplate: Object.spec.jobTemplate{spec:
-  Object.spec.jobTemplate.spec{template:
-  Object.spec.jobTemplate.spec.template{spec:
-  Object.spec.jobTemplate.spec.template.spec{...}}}}}` with constructors named
-  `Object.spec.jobTemplate.spec.template.spec.containers`,
-  `...containers.volumeMounts`, `...initContainers`,
-  `...initContainers.volumeMounts`, `...volumes`,
-  `...volumes.configMap`, `...volumes.configMap.items`.
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: kubetrust-inject-cronjob
+spec:
+  failurePolicy: Ignore
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["batch"]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["cronjobs"]
+  variables:
+  - name: excluded
+    expression: >-
+      has(namespaceObject.metadata.annotations) &&
+      'kubetrust.io/exclude-workloads' in namespaceObject.metadata.annotations ?
+      namespaceObject.metadata.annotations['kubetrust.io/exclude-workloads']
+        .split(',')
+        .map(e, e.trim())
+        .exists(e,
+          e.startsWith(object.kind + '/') &&
+          (e.substring(object.kind.size() + 1).endsWith('*') ?
+            object.metadata.name.startsWith(e.substring(object.kind.size() + 1, e.size() - 1)) :
+            object.metadata.name == e.substring(object.kind.size() + 1))) :
+      false
+  - name: volumePresent
+    expression: >-
+      has(object.spec.jobTemplate.spec.template.spec.volumes) &&
+      object.spec.jobTemplate.spec.template.spec.volumes.exists(v, v.name == 'ca-certificates')
+  - name: skip
+    expression: variables.excluded || variables.volumePresent
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        variables.skip ? Object{} :
+        Object{
+          spec: Object.spec{
+            jobTemplate: Object.spec.jobTemplate{
+              spec: Object.spec.jobTemplate.spec{
+                template: Object.spec.jobTemplate.spec.template{
+                  spec: Object.spec.jobTemplate.spec.template.spec{
+                    containers: object.spec.jobTemplate.spec.template.spec.containers.map(c,
+                      Object.spec.jobTemplate.spec.template.spec.containers{
+                        name: c.name,
+                        volumeMounts: [
+                          Object.spec.jobTemplate.spec.template.spec.containers.volumeMounts{
+                            name: "ca-certificates",
+                            mountPath: "/etc/ssl/certs/",
+                            readOnly: true
+                          },
+                          Object.spec.jobTemplate.spec.template.spec.containers.volumeMounts{
+                            name: "ca-certificates",
+                            mountPath: "/var/lib/ca-certificates/ca-bundle.pem",
+                            subPath: "ca-certificates.crt",
+                            readOnly: true
+                          }
+                        ]
+                      })
+                  }
+                }
+              }
+            }
+          }
+        }
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: >-
+        (variables.skip || !has(object.spec.jobTemplate.spec.template.spec.initContainers)) ? Object{} :
+        Object{
+          spec: Object.spec{
+            jobTemplate: Object.spec.jobTemplate{
+              spec: Object.spec.jobTemplate.spec{
+                template: Object.spec.jobTemplate.spec.template{
+                  spec: Object.spec.jobTemplate.spec.template.spec{
+                    initContainers: object.spec.jobTemplate.spec.template.spec.initContainers.map(c,
+                      Object.spec.jobTemplate.spec.template.spec.initContainers{
+                        name: c.name,
+                        volumeMounts: [
+                          Object.spec.jobTemplate.spec.template.spec.initContainers.volumeMounts{
+                            name: "ca-certificates",
+                            mountPath: "/etc/ssl/certs/",
+                            readOnly: true
+                          },
+                          Object.spec.jobTemplate.spec.template.spec.initContainers.volumeMounts{
+                            name: "ca-certificates",
+                            mountPath: "/var/lib/ca-certificates/ca-bundle.pem",
+                            subPath: "ca-certificates.crt",
+                            readOnly: true
+                          }
+                        ]
+                      })
+                  }
+                }
+              }
+            }
+          }
+        }
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        variables.skip ? [] :
+        (has(object.spec.jobTemplate.spec.template.spec.volumes) ? [] :
+          [JSONPatch{op: "add", path: "/spec/jobTemplate/spec/template/spec/volumes", value: []}]) +
+        [JSONPatch{
+          op: "add",
+          path: "/spec/jobTemplate/spec/template/spec/volumes/-",
+          value: Object.spec.jobTemplate.spec.template.spec.volumes{
+            name: "ca-certificates",
+            configMap: Object.spec.jobTemplate.spec.template.spec.volumes.configMap{
+              name: "kubetrust-bundle",
+              items: [Object.spec.jobTemplate.spec.template.spec.volumes.configMap.items{
+                key: "ca-certificates.crt",
+                path: "ca-certificates.crt"
+              }],
+              defaultMode: 420
+            }
+          }
+        }]
+```
+
+### Bindings — all three, verbatim as applied
+
+```yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: kubetrust-inject-pod
+spec:
+  policyName: kubetrust-inject-pod
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubetrust: enabled
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: kubetrust-inject-workload
+spec:
+  policyName: kubetrust-inject-workload
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubetrust: enabled
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: kubetrust-inject-cronjob
+spec:
+  policyName: kubetrust-inject-cronjob
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubetrust: enabled
+```
 
 ## Verified behavior matrix (all GREEN)
 
@@ -289,6 +551,27 @@ Identical to Policy 1 except:
 | Garbage annotation (`notvalid,,  , Pod/,  ///x`) under Fail AND Ignore | injected (fail-open, §6.3) |
 | Off-namespace pod (no `kubetrust=enabled` label) | untouched |
 | Reinvocation composition (late label-mutating policy) | no duplicate volume, no duplicate mounts |
+
+## Spec amendments required (review note for the final docs pass)
+
+`docs/superpowers/specs/2026-11-08-admin-dashboard-design.md` contains two
+stale cross-references that contradict the pinned design. **Task 2 must
+follow THIS spike, not the spec text**; the spec gets amended in the final
+docs pass:
+
+- **§5.2 (`engine.mode: map`)** says "matchConditions evaluate the exclusion
+  annotation (`namespaceObject.metadata.annotations`)" — WRONG on 1.36:
+  matchConditions cannot use `namespaceObject` (always null, G9). The pinned
+  mechanism is: exclusion parsing in policy `variables` (readable from
+  `namespaceObject`) + a `skip` gate on every mutation expression. §5.2's
+  "Variables + patchOperations" phrasing also predates the pinned split
+  (ApplyConfiguration for mounts + JSONPatch for the volume).
+- **§6.1 (exclusion semantics)** says "MAP mode: entries translated to
+  `matches()` regex (anchored `^name` with `*` → `.*`)" — NOT what was
+  pinned/verified: exact string equality plus `startsWith` prefix matching on
+  the `Kind/name` entry (no regex translation, no anchoring, no
+  `matches()`); semantics verified equal to the Go webhook's
+  `Exclusion.Matches`.
 
 ## Gotchas (pinned empirically)
 
@@ -345,6 +628,30 @@ Identical to Policy 1 except:
    exclusions live in variables + the mutation gate, not matchConditions.
 10. **G10 — no JSON parsing in admission CEL.** No `json()`, `jsonparse()`,
     `parseJson()`, `base64.decode()` (probed; all undeclared).
+11. **G11 — CEL cost budget vs large workloads (untested empirically).**
+    Each policy evaluates two per-container `map()` comprehensions (containers
+    + initContainers) plus the exclusion split/exists, so cost grows with
+    container count; the API server enforces a per-expression cost budget for
+    admission CEL. Failure mode under the pinned `failurePolicy: Ignore`:
+    budget exceeded → evaluation error → policy skipped for that request →
+    pod admitted UNMODIFIED, which is the fail-open direction and consistent
+    with §6.3 (no admission denial, injection just missing for that
+    workload). The spike never hit the budget (small test objects only) —
+    **untested empirically; Task 4 e2e should include a large-pod case (e.g.
+    50-container pod) if feasible** to pin actual budget headroom.
+12. **G12 — `namespaceSelector.matchExpressions` support unpinned.** All
+    pinned bindings use `matchLabels` only (verified). The webhook's
+    MutatingWebhookConfiguration template passes the whole selector object,
+    so `matchExpressions` works there; whether a MAP binding
+    `namespaceSelector.matchExpressions` behaves identically was not tested —
+    Task 2 should either pin `matchLabels` only in the chart or verify
+    `matchExpressions` before templating it through.
+13. **G13 — `kubetrust.io/decision` audit annotations are lost in MAP mode.**
+    The webhook stamps per-decision audit annotations (`injected`/`excluded`/
+    `noop`) on every response; CEL mutations have no audit-annotation
+    mechanism in the pinned policy. MAP-mode dashboards must derive status
+    from inventory instead (spec §5.3 already routes the MAP event stream
+    through inventory watch events — that compensation is the design).
 
 ## Fallback ruling (spec §15.1 / §6.2) — INVOKED for mount-path overrides
 
@@ -370,9 +677,11 @@ banner).** Rationale:
   appends without touching existing mounts — verified). Same final state.
 - Volume: webhook emits ensure + `/-` append; MAP emits the same two ops
   (guarded ensure `[]` + append) — op-for-op equivalent.
-- Op ORDER (initContainers-before-containers) is preserved inside the
-  apply-config; the apply-config mutations run before the volume JSONPatch
-  (G5), which does not affect the final state.
+- Op order is **swapped** relative to the webhook: the pinned YAML patches
+  containers before initContainers (the Go webhook emits initContainers ops
+  first), final-state equivalent (independent paths); and the apply-config
+  mutations necessarily run before the volume JSONPatch (G5). Same final
+  state, different op sequence.
 - Edge case: a container that ALREADY has a mount at exactly
   `/etc/ssl/certs/` gets that mount's fields overwritten by SSA (merge key)
   where the Go webhook would append a duplicate. Harmless divergence; noted
