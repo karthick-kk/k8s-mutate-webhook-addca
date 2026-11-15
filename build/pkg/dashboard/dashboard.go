@@ -69,6 +69,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 until registry wired in Task 8
 	// UI fragments (task 3): reads, polled by the overview page every 5s.
 	s.mux.HandleFunc("/ui/fragments/summary", s.handleSummaryFragment)
+	// UI fragments (task 4): namespaces table rows (read) and the per-row
+	// toggle/drawer dispatch under the subtree.
+	s.mux.HandleFunc("/ui/fragments/namespaces/rows", s.handleNsRowsFragment)
+	s.mux.HandleFunc("/ui/fragments/namespaces/", s.handleNsFragment)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
 	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
 }

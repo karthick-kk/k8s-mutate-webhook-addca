@@ -970,3 +970,122 @@ dialog.confirm-dialog::backdrop {
 [aria-live] {
   min-height: 1.5em; /* reserve height: no layout shift on late-arriving data */
 }
+
+/* ---------- Namespaces page (task 4) ---------- */
+
+/* Table loading skeleton bars (extend .skeleton with per-column widths). */
+.sk {
+  display: block;
+  height: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.sk-16 { width: 16%; }
+.sk-24 { width: 24%; }
+.sk-32 { width: 32%; }
+.sk-40 { width: 40%; }
+
+/* "no override" cell marker stays muted — never a semantic color. */
+.ns-none {
+  color: var(--color-text-muted);
+}
+
+/* Muted helper text under drawer headings and editors. */
+.hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+/* Drawer sections: one editor per section, hairline-separated. */
+.drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.drawer-section:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.drawer-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+/* Configured entries (exclusion globs, mount paths) — mono is reserved for
+   glob/path content (guardrail 3). */
+.ns-entry-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.ns-entry-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--table-row-dense-h);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+.ns-entry-item:last-child {
+  border-bottom: none;
+}
+
+/* Editor rows: kind + name (exclusions) and add buttons; wrap on narrow
+   drawers. ch widths are the exempt proportional units for control sizing. */
+.ns-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ns-editor-row .select {
+  flex: 0 0 auto;
+}
+
+.ns-editor-row .input {
+  flex: 1 1 12ch;
+}
+
+/* Mount-path rows: path + optional subPath + remove. */
+.ns-mount-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--table-row-dense-h);
+}
+
+.ns-mount-path {
+  flex: 2 1 16ch;
+}
+
+.ns-mount-sub {
+  flex: 1 1 12ch;
+}
+
+/* Toasts: icon + message + (error only) dismiss button. */
+.toast-msg {
+  flex: 1 1 auto;
+}
+
+.toast .icon {
+  flex: 0 0 auto;
+  color: inherit;
+}
+
+.toast .icon-btn {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  min-height: 0;
+}

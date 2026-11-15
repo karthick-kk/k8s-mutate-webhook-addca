@@ -20,9 +20,12 @@ var templatesFS embed.FS
 var staticFS embed.FS
 
 // pageSets holds one parsed template set per page: layout.html plus that
-// page's templates (its "content" define and any fragment defines). Sets are
-// isolated because {{define}} names must be unique within a set — every page
-// defines its own "content", so each page parses as layout + its own file.
+// page's templates (its "content" define) and every shared fragment file.
+// Sets are isolated because {{define}} names must be unique within a set —
+// every page defines its own "content", so page files never collide; the
+// shared fragment files under templates/fragments/ carry reusable defines
+// (table rows, drawers) that fragment endpoints render from any page's set,
+// so their define names must be unique across that directory.
 // template.Must: a malformed template is a programming error and must fail
 // fast (tests panic on load, the binary never starts with a broken UI).
 var pageSets map[string]*template.Template
@@ -34,12 +37,17 @@ func init() {
 		// Unreachable: //go:embed templates guarantees the "templates" subtree.
 		panic("web: embedded templates glob failed: " + err.Error())
 	}
+	fragments, err := fs.Glob(templatesFS, "templates/fragments/*.html")
+	if err != nil {
+		panic("web: embedded template fragments glob failed: " + err.Error())
+	}
 	for _, entry := range entries {
 		name := strings.TrimSuffix(path.Base(entry), ".html")
 		if name == "layout" {
 			continue // layout is parsed as part of every page set, never alone
 		}
-		pageSets[name] = template.Must(template.ParseFS(templatesFS, "templates/layout.html", entry))
+		files := append([]string{"templates/layout.html", entry}, fragments...)
+		pageSets[name] = template.Must(template.ParseFS(templatesFS, files...))
 	}
 }
 

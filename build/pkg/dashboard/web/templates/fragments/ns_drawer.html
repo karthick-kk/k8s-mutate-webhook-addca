@@ -1,0 +1,112 @@
+{{- /* Per-namespace drawer fragment (task 4): exclusions editor + mount-path
+       editor over the Portainer-style right-side drawer (DESIGN.md drawer:
+       sticky Cancel/Save footer, Esc + backdrop close, focus trapped by
+       namespaces.js). In read-only mode the editors and save hide server-side
+       and the drawer degrades to a viewer. Reused by Task 5's Exclude action
+       (deep-link focus via the #ns-exclusions-editor section). */}}
+
+{{define "ns-drawer"}}
+<div class="drawer-backdrop" data-ns-drawer-backdrop></div>
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="ns-drawer-title" tabindex="-1"
+       data-ns-name="{{.Name}}" data-ns-enabled="{{.Enabled}}" data-readonly="{{.ReadOnly}}">
+  <header class="drawer-header">
+    <h2 class="panel-title" id="ns-drawer-title">Namespace {{.Name}}</h2>
+    <span class="chip {{.StatusChip}}">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span>
+    <button type="button" class="icon-btn" data-ns-drawer-close aria-label="Close">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-close"></use></svg>
+    </button>
+  </header>
+  <div class="drawer-body">
+    {{- if .Warnings}}
+    <div class="banner" role="status">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+      <span>Some annotation entries could not be parsed and were ignored — the settings below are what admission acts on.</span>
+    </div>
+    {{- end}}
+
+    <section id="ns-exclusions-editor" class="drawer-section" aria-labelledby="ns-excl-title">
+      <h3 class="drawer-title" id="ns-excl-title">Exclusions</h3>
+      <p class="hint">Workloads here skip the trust bundle. Entries are Kind/name; a trailing * matches by prefix.</p>
+      <ul class="ns-entry-list" aria-label="Configured exclusions">
+        {{- range .Exclusions}}
+        <li class="ns-entry-item" data-ns-entry="{{.}}">
+          <span class="mono">{{.}}</span>
+          {{- if not $.ReadOnly}}
+          <button type="button" class="icon-btn" aria-label="Remove {{.}}" data-ns-remove-entry>
+            <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-close"></use></svg>
+          </button>
+          {{- end}}
+        </li>
+        {{- end}}
+      </ul>
+      {{- if not .Exclusions}}
+      <p class="hint">No exclusions — every workload in {{.Name}} is eligible for injection.</p>
+      {{- end}}
+      {{- if not .ReadOnly}}
+      <div class="ns-editor-row">
+        <label class="visually-hidden" for="ns-excl-kind">Exclusion kind</label>
+        <select id="ns-excl-kind" class="select">
+          <option>Pod</option>
+          <option>Job</option>
+          <option>CronJob</option>
+          <option>Deployment</option>
+          <option>StatefulSet</option>
+          <option>DaemonSet</option>
+        </select>
+        <label class="visually-hidden" for="ns-excl-name">Workload name or prefix</label>
+        <input id="ns-excl-name" class="input" type="text" data-ns-excl-name
+               placeholder="web or web-*" spellcheck="false" autocomplete="off">
+        <button type="button" class="btn btn-secondary" data-ns-add-entry>Add</button>
+      </div>
+      <p class="hint">Trailing * matches by prefix — Job/sync-* skips every Job whose name starts with sync-.</p>
+      <p class="field-error" data-ns-excl-error role="alert" hidden></p>
+      {{- end}}
+    </section>
+
+    <section id="ns-mounts-editor" class="drawer-section" aria-labelledby="ns-mount-title">
+      <h3 class="drawer-title" id="ns-mount-title">Mount paths</h3>
+      <p class="hint">Overrides the default bundle mounts. A SubPath mounts a single file from the bundle.</p>
+      {{- if .ReadOnly}}
+      {{- if .MountPaths}}
+      <ul class="ns-entry-list" aria-label="Configured mount paths">
+        {{- range .MountPaths}}
+        <li class="ns-entry-item"><span class="mono">{{.MountPath}}{{if .SubPath}} · {{.SubPath}}{{end}}</span></li>
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p class="hint">Default bundle mount (no override).</p>
+      {{- end}}
+      {{- else}}
+      <ul class="ns-entry-list" data-ns-mount-list aria-label="Configured mount paths">
+        {{- range .MountPaths}}
+        <li class="ns-mount-row" data-ns-mount-row>
+          <input class="input ns-mount-path" type="text" data-ns-mount-path
+                 aria-label="Mount path" value="{{.MountPath}}" spellcheck="false" autocomplete="off">
+          <input class="input ns-mount-sub" type="text" data-ns-sub-path
+                 aria-label="SubPath (optional)" value="{{.SubPath}}" placeholder="optional" spellcheck="false" autocomplete="off">
+          <button type="button" class="icon-btn" aria-label="Remove {{.MountPath}}" data-ns-remove-mount>
+            <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-close"></use></svg>
+          </button>
+        </li>
+        {{- end}}
+      </ul>
+      <div class="ns-editor-row">
+        <button type="button" class="btn btn-secondary" data-ns-add-mount>Add mount path</button>
+      </div>
+      <p class="field-error" data-ns-mount-error role="alert" hidden></p>
+      {{- end}}
+    </section>
+  </div>
+  <footer class="drawer-footer">
+    <button type="button" class="btn btn-secondary" data-ns-drawer-close>Cancel</button>
+    {{- if not .ReadOnly}}
+    {{- /* Save starts disabled: nothing to persist until an editor changes
+           (namespaces.js tracks dirty state). PUTs go to the pinned
+           /api/namespaces/{name}/exclusions and /mount-paths endpoints. */}}
+    <button type="button" class="btn" data-ns-drawer-save disabled>
+      <span class="spinner htmx-indicator" aria-hidden="true"></span>Save
+    </button>
+    {{- end}}
+  </footer>
+</aside>
+{{end}}

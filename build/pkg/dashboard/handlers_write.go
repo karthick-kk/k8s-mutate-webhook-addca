@@ -102,31 +102,49 @@ func (s *Server) guardWrite(w http.ResponseWriter, r *http.Request, action, targ
 	return true
 }
 
-// handleEnableDisable sets (enable) or removes (disable) the kubetrust
-// namespace label via a strategic-merge patch; the nil value under disable
-// deletes the label key.
-func (s *Server) handleEnableDisable(w http.ResponseWriter, r *http.Request, name, action string) {
-	if !s.guardWrite(w, r, "namespace."+action, name) {
-		return
-	}
-	labelValue := nsconfig.LabelValueEnabled
+// patchNamespaceEnable sets (enable) or removes (disable) the kubetrust
+// namespace label via a strategic-merge patch — the nil value under disable
+// deletes the label key — and records the audit entry under the same action
+// name the API uses. Shared by the API endpoint and the UI toggle fragment
+// (task 4), so both mutate exactly the same way.
+func (s *Server) patchNamespaceEnable(r *http.Request, name string, enable bool) error {
 	patch := map[string]any{"metadata": map[string]any{
-		"labels": map[string]any{nsconfig.LabelEnabled: labelValue},
+		"labels": map[string]any{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
 	}}
-	if action == "disable" {
+	action := "namespace.enable"
+	if !enable {
 		patch["metadata"].(map[string]any)["labels"].(map[string]any)[nsconfig.LabelEnabled] = nil
+		action = "namespace.disable"
 	}
 	raw, _ := json.Marshal(patch)
 	if _, err := s.deps.Client.CoreV1().Namespaces().Patch(r.Context(), name,
 		types.StrategicMergePatchType, raw, metav1.PatchOptions{}); err != nil {
-		if apierrors.IsNotFound(err) {
-			writeError(w, http.StatusNotFound, fmt.Sprintf("namespace %q not found", name))
-			return
-		}
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("patch failed: %v", err))
+		return err
+	}
+	s.audit.Record(action, name, remoteIP(r))
+	return nil
+}
+
+// writePatchError maps a namespace patch failure to its API error contract:
+// a missing namespace is 404, every other upstream failure is 502 bad gateway
+// (never a 500 — fail-open read rule).
+func writePatchError(w http.ResponseWriter, name string, err error) {
+	if apierrors.IsNotFound(err) {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("namespace %q not found", name))
 		return
 	}
-	s.audit.Record("namespace."+action, name, remoteIP(r))
+	writeError(w, http.StatusBadGateway, fmt.Sprintf("patch failed: %v", err))
+}
+
+// handleEnableDisable answers the API's enable/disable endpoint.
+func (s *Server) handleEnableDisable(w http.ResponseWriter, r *http.Request, name, action string) {
+	if !s.guardWrite(w, r, "namespace."+action, name) {
+		return
+	}
+	if err := s.patchNamespaceEnable(r, name, action == "enable"); err != nil {
+		writePatchError(w, name, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 

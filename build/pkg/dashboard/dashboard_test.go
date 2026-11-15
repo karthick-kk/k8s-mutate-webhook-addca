@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -840,7 +841,339 @@ func TestOverviewPageRenders(t *testing.T) {
 
 	// Pages without a template file yet still serve the placeholder (the
 	// per-page template sets must not break them).
-	w = e.getRaw(t, "/?page=namespaces")
+	w = e.getRaw(t, "/?page=workloads")
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "UI pages arrive in later tasks.")
+}
+
+// --- Task 4: namespaces page, row toggle + drawer fragments ---
+
+// nsEnv seeds the namespaces data set: "prod" (enabled, exclusions +
+// mount-path override, one protected / one missing / two excluded workloads)
+// and "dev" (disabled, no annotations) — the row/drawer render fixtures.
+func nsEnv(t *testing.T) *testEnv {
+	t.Helper()
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+			Name:   "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
+			Annotations: map[string]string{
+				nsconfig.AnnotExclusions: "Deployment/legacy,Job/sync-*",
+				nsconfig.AnnotMountPaths: `[{"mountPath":"/etc/ssl/certs/trust-bundle.pem","subPath":"trust-bundle.pem"}]`,
+			},
+		}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "dev"}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "legacy", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "loader", Namespace: "prod"},
+			Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "sync-job", Namespace: "prod"},
+			Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+	)
+	return e
+}
+
+// TestNamespacesPayloadSettings covers the settings half of the /api/namespaces
+// payload (spec §11 "list + settings + counts"): exclusion entries as
+// Kind/name strings, parsed mount paths with their JSON names, and the
+// mount-override indicator. Lists serialize as [] even when empty.
+func TestNamespacesPayloadSettings(t *testing.T) {
+	e := nsEnv(t)
+	w, out := e.get(t, "/api/namespaces")
+	require.Equal(t, http.StatusOK, w.Code)
+	list := out["namespaces"].([]any)
+	require.Len(t, list, 2)
+
+	byName := map[string]map[string]any{}
+	for _, raw := range list {
+		row := raw.(map[string]any)
+		byName[row["name"].(string)] = row
+	}
+
+	prod := byName["prod"]
+	assert.Equal(t, true, prod["enabled"])
+	assert.Equal(t, []any{"Deployment/legacy", "Job/sync-*"}, prod["exclusions"])
+	paths := prod["mountPaths"].([]any)
+	require.Len(t, paths, 1)
+	mp := paths[0].(map[string]any)
+	assert.Equal(t, "/etc/ssl/certs/trust-bundle.pem", mp["mountPath"])
+	assert.Equal(t, "trust-bundle.pem", mp["subPath"])
+	assert.Equal(t, true, prod["mountOverride"])
+	// Workload counts (existing contract, untouched).
+	assert.Equal(t, float64(1), prod["protected"])
+	assert.Equal(t, float64(1), prod["missing"])
+	assert.Equal(t, float64(2), prod["excluded"])
+
+	dev := byName["dev"]
+	assert.Equal(t, false, dev["enabled"])
+	assert.Equal(t, []any{}, dev["exclusions"], "no exclusions must serialize as [] not null")
+	assert.Equal(t, []any{}, dev["mountPaths"])
+	assert.Equal(t, false, dev["mountOverride"])
+}
+
+// TestNsRowsFragmentRenders covers GET /ui/fragments/namespaces/rows: one row
+// per namespace (sorted), status chips with text labels, counts, mount-override
+// indicator, row toggle (confirm on the destructive disable direction only) and
+// the drawer-open action. Swapped content only — no tbody wrapper.
+func TestNsRowsFragmentRenders(t *testing.T) {
+	e := nsEnv(t)
+	w := e.getRaw(t, "/ui/fragments/namespaces/rows")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Swapped content only: the tbody (and its poll wiring) stays on the page.
+	assert.NotContains(t, body, `id="ns-rows"`)
+	assert.NotContains(t, body, `hx-get="/ui/fragments/namespaces/rows"`)
+
+	// dev row (sorted first): disabled chip, switch off, no confirm (enable is
+	// not destructive), no mount override.
+	assert.Contains(t, body, `<tr id="ns-row-dev" class="ns-row" data-ns-name="dev" data-ns-enabled="false">`)
+	assert.Regexp(t, `aria-checked="false"[^>]*hx-post="/ui/fragments/namespaces/dev/toggle"`, body,
+		"dev toggle must be an unchecked switch targeting its row")
+	assert.NotRegexp(t, `hx-confirm[^>]*namespaces/dev/toggle`, body, "enable direction must not confirm")
+
+	// prod row: enabled chip, switch on, destructive disable confirm naming the
+	// affected protected workloads (1 protected Deployment "web").
+	assert.Contains(t, body, `<tr id="ns-row-prod" class="ns-row" data-ns-name="prod" data-ns-enabled="true">`)
+	assert.Regexp(t, `aria-checked="true"[^>]*hx-post="/ui/fragments/namespaces/prod/toggle"`, body)
+	assert.Contains(t, body, `hx-confirm="Disable injection for prod? 1 protected workload will stop receiving the trust bundle on next rollout."`)
+	assert.Contains(t, body, `<span class="chip chip-success">Enabled</span>`)
+	assert.Contains(t, body, `<span class="chip chip-neutral">Disabled</span>`)
+
+	// Counts + mount-override indicator (chip pairs color with a text label).
+	assert.Regexp(t, `(?s)data-ns-name="prod".*?<td class="num">1</td>`, body)
+	assert.Contains(t, body, `<span class="chip chip-info" title="1 configured mount path — overrides the default bundle mount">override · 1</span>`)
+
+	// Drawer-open action per row (reused by Task 5's Exclude action).
+	assert.Equal(t, 2, strings.Count(body, `data-ns-drawer-open="/ui/fragments/namespaces/`), "one drawer-open action per row")
+	assert.Contains(t, body, `data-ns-drawer-open="/ui/fragments/namespaces/prod/drawer"`)
+}
+
+// TestNsRowsFragmentEmpty covers the empty state (guardrail 7): zero
+// namespaces at all → the empty state with the action that fixes it. The page
+// lists every namespace, so an all-disabled cluster still renders rows with
+// Disabled chips — no special state.
+func TestNsRowsFragmentEmpty(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/ui/fragments/namespaces/rows")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `colspan="6"`)
+	assert.Contains(t, body, "No namespaces found")
+	assert.Contains(t, body, "kubetrust=enabled", "empty state must name the action that fixes it")
+
+	// Cold start (nil resolver) degrades to the same empty state, no panic.
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/fragments/namespaces/rows", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "No namespaces found")
+}
+
+// TestNsRowsFragmentReadOnly covers readOnly hiding (template level): the
+// toggle is not rendered at all; the drawer stays available (it degrades to a
+// viewer).
+func TestNsRowsFragmentReadOnly(t *testing.T) {
+	e := newTestEnv(t, true,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}},
+		},
+	)
+	w := e.getRaw(t, "/ui/fragments/namespaces/rows")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.NotContains(t, body, `class="toggle"`, "toggle must be hidden server-side in read-only mode")
+	assert.NotContains(t, body, `role="switch"`)
+	assert.NotContains(t, body, `hx-post=`)
+	assert.Contains(t, body, `data-ns-drawer-open="/ui/fragments/namespaces/prod/drawer"`,
+		"the viewer drawer stays reachable in read-only mode")
+}
+
+// TestNsToggleFragment covers POST /ui/fragments/namespaces/{name}/toggle:
+// the fragment handler reuses the API's enable/disable mutation (label patch +
+// audit) and returns the updated row fragment rendering the target state.
+func TestNsToggleFragment(t *testing.T) {
+	e := nsEnv(t)
+
+	// Disable prod: row fragment shows the disabled state, label is removed,
+	// audit records the action under the same name the API uses.
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/ui/fragments/namespaces/prod/toggle", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+	assert.Contains(t, body, `id="ns-row-prod"`)
+	assert.Contains(t, body, `data-ns-enabled="false"`)
+	assert.Contains(t, body, `<span class="chip chip-neutral">Disabled</span>`)
+	assert.Contains(t, body, `aria-checked="false"`)
+	ns, err := e.cl.CoreV1().Namespaces().Get(t.Context(), "prod", metav1.GetOptions{})
+	require.NoError(t, err)
+	_, labeled := ns.Labels[nsconfig.LabelEnabled]
+	assert.False(t, labeled, "disable must remove the kubetrust label")
+	assert.Equal(t, 1, len(e.srv.audit.Recent(10)))
+	assert.Equal(t, "namespace.disable", e.srv.audit.Recent(10)[0].Action)
+
+	// Enable dev: same contract, opposite direction.
+	w = httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/ui/fragments/namespaces/dev/toggle", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `data-ns-enabled="true"`)
+	ns, err = e.cl.CoreV1().Namespaces().Get(t.Context(), "dev", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, nsconfig.LabelValueEnabled, ns.Labels[nsconfig.LabelEnabled])
+}
+
+// TestNsToggleFragmentErrors covers the toggle failure matrix: unknown
+// namespace → 404 JSON, wrong method → 405, read-only → 403, cross-site →
+// 403 (the fragment write is guarded exactly like the API write subtree).
+func TestNsToggleFragmentErrors(t *testing.T) {
+	e := nsEnv(t)
+
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/ui/fragments/namespaces/ghost/toggle", nil))
+	require.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), `"error"`)
+
+	w = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ui/fragments/namespaces/prod/toggle", nil)
+	e.srv.Handler().ServeHTTP(w, req)
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, "POST", w.Header().Get("Allow"))
+
+	ro := newTestEnv(t, true,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}},
+		},
+	)
+	w = httptest.NewRecorder()
+	ro.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/ui/fragments/namespaces/prod/toggle", nil))
+	require.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "read-only")
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/ui/fragments/namespaces/prod/toggle", nil)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	e.srv.Handler().ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "cross-site write rejected")
+}
+
+// TestNsDrawerFragment covers GET /ui/fragments/namespaces/{name}/drawer: the
+// drawer renders the namespace's current exclusions and mount paths for
+// editing, with the kind dropdown, add/remove affordances and the sticky
+// Cancel/Save footer.
+func TestNsDrawerFragment(t *testing.T) {
+	e := nsEnv(t)
+	w := e.getRaw(t, "/ui/fragments/namespaces/prod/drawer")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Drawer chrome: dialog semantics, title, status chip, close control.
+	assert.Contains(t, body, `role="dialog"`)
+	assert.Contains(t, body, `aria-labelledby="ns-drawer-title"`)
+	assert.Contains(t, body, `data-ns-name="prod"`)
+	assert.Contains(t, body, `Namespace prod</h2>`)
+	assert.Contains(t, body, `<span class="chip chip-success">Enabled</span>`)
+	assert.Contains(t, body, `aria-label="Close"`)
+
+	// Exclusions editor: current entries listed (mono — glob entries), each
+	// removable; kind dropdown + name input + trailing-* hint; inline error
+	// region for server 400s.
+	assert.Contains(t, body, `data-ns-entry="Deployment/legacy"`)
+	assert.Contains(t, body, `data-ns-entry="Job/sync-*"`)
+	assert.Contains(t, body, `class="mono"`)
+	assert.Contains(t, body, `aria-label="Remove Deployment/legacy"`)
+	for _, kind := range []string{"Pod", "Job", "CronJob", "Deployment", "StatefulSet", "DaemonSet"} {
+		assert.Contains(t, body, "<option>"+kind+"</option>", "kind dropdown missing %s", kind)
+	}
+	assert.Contains(t, body, `data-ns-add-entry`)
+	assert.Contains(t, body, "trailing * matches by prefix")
+	assert.Contains(t, body, `data-ns-excl-error`)
+
+	// Mount-paths editor: one editable row pre-filled from the annotation.
+	assert.Contains(t, body, `data-ns-mount-path`)
+	mountInput := regexp.MustCompile(`data-ns-mount-path[^>]*value="/etc/ssl/certs/trust-bundle.pem"`)
+	assert.True(t, mountInput.MatchString(body), "mount-path input must be pre-filled, body: %s", body)
+	subInput := regexp.MustCompile(`data-ns-sub-path[^>]*value="trust-bundle.pem"`)
+	assert.True(t, subInput.MatchString(body), "subPath input must be pre-filled, body: %s", body)
+	assert.Contains(t, body, `data-ns-add-mount`)
+	assert.Contains(t, body, `data-ns-mount-error`)
+
+	// Sticky footer: Cancel + Save (save starts disabled — nothing changed).
+	assert.Contains(t, body, `data-ns-drawer-save`)
+	assert.Contains(t, body, `data-ns-drawer-close`)
+
+	// dev (no annotations): editors still render so entries can be added.
+	w = e.getRaw(t, "/ui/fragments/namespaces/dev/drawer")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `data-ns-name="dev"`)
+	assert.NotContains(t, w.Body.String(), `data-ns-entry="`, "dev must have no exclusion entries")
+	assert.Contains(t, w.Body.String(), "No exclusions")
+}
+
+// TestNsDrawerFragmentReadOnly covers the viewer degrade (template level):
+// no editors, no save — the drawer lists the current settings only.
+func TestNsDrawerFragmentReadOnly(t *testing.T) {
+	e := newTestEnv(t, true,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+			Name:        "prod",
+			Labels:      map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
+			Annotations: map[string]string{nsconfig.AnnotExclusions: "Deployment/legacy"},
+		}},
+	)
+	w := e.getRaw(t, "/ui/fragments/namespaces/prod/drawer")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `data-ns-entry="Deployment/legacy"`, "current settings stay visible")
+	assert.NotContains(t, body, `data-ns-drawer-save`, "save must be hidden server-side in read-only mode")
+	assert.NotContains(t, body, `data-ns-add-entry`)
+	assert.NotContains(t, body, `data-ns-add-mount`)
+	assert.NotContains(t, body, `data-ns-remove-entry`)
+	assert.NotContains(t, body, `<input`)
+	assert.NotContains(t, body, `<select`)
+}
+
+// TestNsDrawerFragmentMissingNamespace: a namespace deleted since page load
+// answers 404 JSON (the client surfaces it as an error toast).
+func TestNsDrawerFragmentMissingNamespace(t *testing.T) {
+	e := nsEnv(t)
+	w := e.getRaw(t, "/ui/fragments/namespaces/ghost/drawer")
+	require.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), `"error"`)
+}
+
+// TestNamespacesPageRenders covers GET /?page=namespaces: the table shell
+// opens in the loading state (skeleton rows, no layout shift) and wires the
+// rows fragment fetch on load, plus the toast stack, confirm dialog and page
+// script.
+func TestNamespacesPageRenders(t *testing.T) {
+	e := nsEnv(t)
+	w := e.getRaw(t, "/?page=namespaces")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// Loading state: skeleton rows server-rendered at first paint.
+	assert.Contains(t, body, `id="ns-rows"`)
+	assert.Contains(t, body, `hx-get="/ui/fragments/namespaces/rows"`)
+	assert.Contains(t, body, `hx-trigger="load`)
+	assert.Contains(t, body, `class="skeleton`)
+	assert.NotContains(t, body, `id="ns-row-prod"`, "rows load via the fragment, not inline")
+
+	// Async feedback + destructive-confirm components (page chrome).
+	assert.Contains(t, body, `id="toast-stack"`)
+	assert.Contains(t, body, `aria-live="polite"`)
+	assert.Contains(t, body, `id="confirm-dialog"`)
+	assert.Contains(t, body, `class="confirm-dialog"`)
+
+	// Refresh affordance + page script.
+	assert.Contains(t, body, `id="ns-refresh"`)
+	assert.Contains(t, body, `<script src="/static/js/namespaces.js" defer></script>`)
+	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 }

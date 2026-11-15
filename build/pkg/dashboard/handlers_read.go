@@ -8,6 +8,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 )
 
 // injectionScanWindow bounds how far back the stats ring is scanned for
@@ -115,34 +116,56 @@ func (s *Server) injectionsLast24h() int {
 	return count
 }
 
-// namespaceEntry is one /api/namespaces row: enabled flag plus per-namespace
-// workload status counts (spec §11 "list + settings + counts").
+// namespaceEntry is one /api/namespaces row: enabled flag, the namespace's
+// settings snapshot (exclusion entries, mount-path override) and per-namespace
+// workload status counts (spec §11 "list + settings + counts"). The settings
+// fields feed the namespaces page's drawer editors (task 4) — the same data
+// the webhook acts on, never a re-read of raw annotations.
 type namespaceEntry struct {
-	Name      string `json:"name"`
-	Enabled   bool   `json:"enabled"`
-	Protected int    `json:"protected"`
-	Missing   int    `json:"missing"`
-	Excluded  int    `json:"excluded"`
+	Name          string               `json:"name"`
+	Enabled       bool                 `json:"enabled"`
+	Protected     int                  `json:"protected"`
+	Missing       int                  `json:"missing"`
+	Excluded      int                  `json:"excluded"`
+	Exclusions    []string             `json:"exclusions"`
+	MountPaths    []nsconfig.MountPath `json:"mountPaths"`
+	MountOverride bool                 `json:"mountOverride"`
+	Warnings      []string             `json:"warnings,omitempty"`
 }
 
-// handleNamespaces lists every namespace with its settings-derived enabled
-// flag and workload status tally. ListNamespaces already sorts by name; that
-// order is preserved.
-func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
+// namespaceEntries builds the /api/namespaces rows shared by the JSON endpoint
+// and the task-4 UI fragments (rows / toggle / drawer) — one source of
+// namespace truth, no extra JSON hop. ListNamespaces already sorts by name;
+// that order is preserved. Nil collaborators (cold start) degrade to an empty
+// list instead of panicking (fail-open read rule).
+func (s *Server) namespaceEntries() []namespaceEntry {
+	if s.deps.Resolver == nil {
+		return []namespaceEntry{}
+	}
 	entries := s.deps.Resolver.ListNamespaces()
 	counts := make(map[string]map[inventory.Status]int)
-	for _, wl := range s.deps.Inventory.Workloads() {
-		if counts[wl.Namespace] == nil {
-			counts[wl.Namespace] = make(map[inventory.Status]int)
+	if s.deps.Inventory != nil {
+		for _, wl := range s.deps.Inventory.Workloads() {
+			if counts[wl.Namespace] == nil {
+				counts[wl.Namespace] = make(map[inventory.Status]int)
+			}
+			counts[wl.Namespace][wl.Status]++
 		}
-		counts[wl.Namespace][wl.Status]++
 	}
 	out := make([]namespaceEntry, 0, len(entries))
 	for _, e := range entries {
 		entry := namespaceEntry{
-			Name:    e.Name,
-			Enabled: e.Settings.Enabled,
+			Name:       e.Name,
+			Enabled:    e.Settings.Enabled,
+			Exclusions: make([]string, 0, len(e.Settings.Exclusions)),
+			MountPaths: make([]nsconfig.MountPath, 0, len(e.Settings.MountPaths)),
+			Warnings:   e.Settings.Warnings,
 		}
+		for _, x := range e.Settings.Exclusions {
+			entry.Exclusions = append(entry.Exclusions, x.Kind+"/"+x.Pattern)
+		}
+		entry.MountPaths = append(entry.MountPaths, e.Settings.MountPaths...)
+		entry.MountOverride = len(entry.MountPaths) > 0
 		if c := counts[e.Name]; c != nil {
 			entry.Protected = c[inventory.StatusProtected]
 			entry.Missing = c[inventory.StatusMissing]
@@ -150,7 +173,24 @@ func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, entry)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"namespaces": out})
+	return out
+}
+
+// namespaceEntry returns the named namespace's row, ok=false when the resolver
+// cache holds no such namespace (cold start, or deleted since page load).
+func (s *Server) namespaceEntry(name string) (namespaceEntry, bool) {
+	for _, e := range s.namespaceEntries() {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return namespaceEntry{}, false
+}
+
+// handleNamespaces lists every namespace with its settings-derived enabled
+// flag, settings snapshot and workload status tally.
+func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"namespaces": s.namespaceEntries()})
 }
 
 // statusFilters maps the lowercased ?status= value to its inventory status.

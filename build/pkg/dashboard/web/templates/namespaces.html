@@ -1,0 +1,94 @@
+{{define "content"}}
+<section class="panel" aria-labelledby="ns-table-title">
+  <div class="panel-toolbar">
+    <h2 id="ns-table-title" class="panel-title">Namespaces</h2>
+    <span class="stat-delta">injection runs in namespaces labeled kubetrust=enabled</span>
+    <button id="ns-refresh" type="button" class="icon-btn" aria-label="Refresh namespace list">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-refresh"></use></svg>
+    </button>
+  </div>
+  <div class="table-wrap">
+    <table class="table" aria-label="Namespaces and injection status">
+      <thead>
+        <tr>
+          <th scope="col">Namespace</th>
+          <th scope="col">Status</th>
+          <th scope="col" class="num">Protected</th>
+          <th scope="col" class="num">Exclusions</th>
+          <th scope="col">Mount override</th>
+          <th scope="col"><span class="visually-hidden">Row actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="ns-rows"
+             hx-get="/ui/fragments/namespaces/rows"
+             hx-trigger="load, ns-refresh from:body"
+             hx-target="this" hx-swap="innerHTML">
+        {{- /* Loading state: skeleton rows until the fragment fetch lands
+               (guardrail 7; row height reserved by .table td — no shift). */}}
+        <tr>
+          <td><span class="skeleton sk sk-40"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td><span class="skeleton sk sk-40"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td class="num"><span class="skeleton sk sk-16"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{{- /* Drawer mount point: the per-namespace drawer fragment swaps in here
+       (shared with Task 5, which opens the same drawer from the workloads
+       page). Empty until a drawer-open action fetches it. */}}
+<div id="drawer-root"></div>
+
+{{- /* Terminal async feedback: toasts announce politely (DESIGN.md toast). */}}
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+{{- /* Destructive confirm: native <dialog> — hx-confirm questions route here
+       via the htmx:confirm interceptor (guardrail 12: never window.confirm).
+       showModal() provides the focus trap and Esc handling. */}}
+<dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+  <h2 class="panel-title" id="confirm-title">Confirm</h2>
+  <p id="confirm-question"></p>
+  <div class="dialog-actions">
+    <button type="button" id="confirm-cancel" class="btn btn-secondary">Cancel</button>
+    <button type="button" id="confirm-accept" class="btn btn-danger">Confirm</button>
+  </div>
+</dialog>
+
+<script src="/static/js/namespaces.js" defer></script>
+{{end}}

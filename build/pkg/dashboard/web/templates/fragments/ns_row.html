@@ -1,0 +1,63 @@
+{{- /* Namespaces table fragments (task 4). "ns-rows" is the tbody content
+       the rows fragment endpoint serves (rows, or the empty state when the
+       cluster has no namespaces at all — an all-disabled cluster still lists
+       its rows with Disabled chips). "ns-row" is the single row the toggle
+       endpoint returns after flipping a namespace. */}}
+
+{{define "ns-rows"}}
+{{- if .}}
+{{- range .}}
+{{template "ns-row" .}}
+{{- end}}
+{{- else}}
+<tr><td colspan="6">
+  <div class="empty-state">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-cube"></use></svg>
+    <p>No namespaces found — enable one by labeling it kubetrust=enabled, then refresh.</p>
+  </div>
+</td></tr>
+{{- end}}
+{{end}}
+
+{{define "ns-row"}}
+<tr id="ns-row-{{.Name}}" class="ns-row" data-ns-name="{{.Name}}" data-ns-enabled="{{.Enabled}}">
+  <td>{{.Name}}</td>
+  <td><span class="chip {{.StatusChip}}">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span></td>
+  <td class="num">{{.Protected}}</td>
+  <td class="num">{{.ExclusionsCount}}</td>
+  <td>
+    {{- if .MountOverride}}
+    <span class="chip chip-info" title="{{.MountPathCount}} configured mount path{{if ne .MountPathCount 1}}s{{end}} — overrides the default bundle mount">override · {{.MountPathCount}}</span>
+    {{- else}}
+    <span class="ns-none" aria-label="No mount override">—</span>
+    {{- end}}
+  </td>
+  <td class="row-actions">
+    {{- if not .ReadOnly}}
+    {{- /* Accessible switch (DESIGN.md component 7): Enter/Space native on a
+           button; the disable direction is destructive, so it confirms via
+           hx-confirm naming the affected protected workloads (routed to the
+           native confirm dialog by namespaces.js — never window.confirm). */}}
+    <button type="button" class="toggle" role="switch"
+            aria-checked="{{if .Enabled}}true{{else}}false{{end}}"
+            aria-label="Trust bundle injection for {{.Name}}"
+            data-confirm-label="Disable"
+            hx-post="/ui/fragments/namespaces/{{.Name}}/toggle"
+            hx-target="closest tr" hx-swap="outerHTML"
+            hx-disabled-elt="this"
+            {{- if .Enabled}} hx-confirm="{{.ConfirmText}}"{{end}}></button>
+    {{- end}}
+    {{- /* Drawer open (reused by Task 5's Exclude action): fetches the
+           per-namespace drawer fragment into #drawer-root; namespaces.js
+           slides it in and traps focus. */}}
+    <button type="button" class="icon-btn"
+            aria-label="Configure exclusions and mount paths for {{.Name}}"
+            data-ns-drawer-open="/ui/fragments/namespaces/{{.Name}}/drawer"
+            hx-get="/ui/fragments/namespaces/{{.Name}}/drawer"
+            hx-target="#drawer-root" hx-swap="innerHTML"
+            hx-disabled-elt="this">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-gear"></use></svg>
+    </button>
+  </td>
+</tr>
+{{end}}
