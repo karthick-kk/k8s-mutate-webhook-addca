@@ -52,4 +52,104 @@ spec:
           readOnlyRootFilesystem: true
         resources:
           {{- toYaml .Values.certGenerator.resources | nindent 10 }}
+      - name: webhook-readiness
+        image: "{{ .Values.trustManager.patchJob.kubectlImage }}"
+        imagePullPolicy: IfNotPresent
+        # The pinned kubectl image is shell-less, so each step is a direct
+        # command in its own container; the job completes only when all
+        # containers succeed. Waiting on the deployment instead of pods (label
+        # selector) avoids kubectl wait's immediate failure on an empty
+        # selector, and Available implies every pod of the current replica
+        # set is Ready. Gates the weighted Bundle hook (weight 10) on the
+        # trust-manager webhook actually serving.
+        args:
+          - wait
+          - --for=condition=Available
+          - deployment/trust-manager
+          - --namespace=$(NAMESPACE)
+          - --timeout=300s
+        env:
+          - name: NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        resources:
+          {{- toYaml .Values.certGenerator.resources | nindent 10 }}
+      - name: webhook-failure-policy
+        image: "{{ .Values.trustManager.patchJob.kubectlImage }}"
+        imagePullPolicy: IfNotPresent
+        # Replace the trust-manager webhook's failurePolicy with Ignore
+        # explicitly. kube-webhook-certgen's --patch-failure-policy=Ignore
+        # (sibling container) is a silent no-op upstream — the "Ignore" case
+        # of its patch.go switch assigns nothing — and the subchart hardcodes
+        # failurePolicy: Fail, which would deny the weighted Bundle hook
+        # (weight 10) whenever trust-manager is not yet serving. This patch
+        # makes admission fail-open in that window.
+        args:
+          - patch
+          - validatingwebhookconfiguration
+          - trust-manager
+          - --type=json
+          - "--patch=[{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Ignore\"}]"
+        env:
+          - name: NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        resources:
+          {{- toYaml .Values.certGenerator.resources | nindent 10 }}
+---
+# Namespaced RBAC for the kubectl containers above: the readiness container
+# watches deployment/trust-manager until Available. Cluster-scoped access to
+# validatingwebhookconfigurations (get/patch) is already granted to this
+# ServiceAccount by the kubetrust-certgen-patch ClusterRole rendered with the
+# certgen patch hook; this Role adds only what that grant cannot cover
+# (namespaced workloads).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kubetrust.fullname" . }}-trust-manager-patch
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubetrust.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade,post-install,post-upgrade
+    "helm.sh/hook-weight": "-9"
+    "helm.sh/hook-delete-policy": before-hook-creation
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kubetrust.fullname" . }}-trust-manager-patch
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubetrust.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade,post-install,post-upgrade
+    "helm.sh/hook-weight": "-9"
+    "helm.sh/hook-delete-policy": before-hook-creation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kubetrust.fullname" . }}-trust-manager-patch
+subjects:
+- kind: ServiceAccount
+  name: {{ include "kubetrust.certgen.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
 {{- end }}

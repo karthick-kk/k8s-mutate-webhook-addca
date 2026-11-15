@@ -139,6 +139,22 @@ certGenerator:
 trustManager:
   enabled: true
 
+  ## Patch job (post-install/post-upgrade hook, weight 5) hardening:
+  ## alongside the kube-webhook-certgen container that patches the webhook
+  ## caBundle, the job runs kubectl containers that (a) wait for the
+  ## trust-manager deployment to become Available and (b) replace the
+  ## trust-manager ValidatingWebhookConfiguration's failurePolicy with Ignore.
+  ## The Ignore replacement is required because kube-webhook-certgen's
+  ## --patch-failure-policy flag silently drops the "Ignore" value
+  ## (ingress-nginx patch.go: the "Ignore" switch case assigns nothing), and
+  ## the subchart hardcodes failurePolicy: Fail — which would deny the
+  ## weighted Bundle hook (weight 10) whenever the trust-manager pod is not
+  ## yet serving. The job completes only when every container succeeds, so
+  ## the Bundle hook is admitted only once the webhook can serve.
+  patchJob:
+    ## Shell-less kubectl image used by the patch job's kubectl containers.
+    kubectlImage: registry.k8s.io/kubectl:v1.33.4
+
 ## Configuration values passed to the trust-manager subchart
 ## trust-manager requires a namespace to watch for trust sources
 trust-manager:
