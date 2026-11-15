@@ -1,0 +1,92 @@
+{{define "content"}}
+{{template "bundle-body" .Bundle}}
+{{end}}
+
+{{- /* bundle-body renders every bundle page state from bundlePageData:
+       the error state (upstream read failure), the empty state (missing
+       ConfigMap / unwired reader, with the CA_CONFIGMAP_NAMESPACE hint) or
+       the populated page: expiry banner, cert cards with countdown bars, the
+       informational source note, the raw PEM collapsible and the ConfigMap
+       metadata. The Go model precomputes chips, bar classes and texts. */}}
+{{define "bundle-body"}}
+{{if .ErrorText}}
+<section class="panel" aria-labelledby="bundle-error-title">
+  <h2 id="bundle-error-title" class="visually-hidden">Trust bundle</h2>
+  <div class="empty-state" role="alert">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-error"></use></svg>
+    <p>{{.ErrorText}}</p>
+  </div>
+</section>
+{{else if .Missing}}
+<section class="panel" aria-labelledby="bundle-empty-title">
+  <h2 id="bundle-empty-title" class="visually-hidden">Trust bundle</h2>
+  <div class="empty-state">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-certificate"></use></svg>
+    <p>{{.MissingHint}}</p>
+  </div>
+</section>
+{{else}}
+{{- if .BannerText}}
+<div class="banner {{.BannerClass}}" role="status">
+  <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+  <span>{{.BannerText}}</span>
+</div>
+{{- end}}
+
+<section class="panel" aria-labelledby="certs-title">
+  <div class="panel-toolbar">
+    <h2 id="certs-title" class="panel-title">Certificates</h2>
+    <span class="chip chip-neutral">{{.CertCount}} cert{{if ne .CertCount 1}}s{{end}}</span>
+    <span class="stat-delta">served from the trust bundle ConfigMap</span>
+  </div>
+  <div class="cert-grid">
+    {{- range .Certs}}
+    <article class="cert-card">
+      <div class="cert-head">
+        <span class="cert-subject">{{.Subject}}</span>
+        <span class="chip {{.ChipClass}}">{{.SeverityText}}</span>
+      </div>
+      <div class="cert-meta">
+        <div class="cert-row"><span class="cert-key">Issuer</span><span>{{.Issuer}}</span></div>
+        <div class="cert-row"><span class="cert-key">Fingerprint</span><span class="num">{{.Fingerprint}}</span></div>
+        <div class="cert-row"><span class="cert-key">Not before</span><span class="num">{{.NotBefore}}</span></div>
+        <div class="cert-row"><span class="cert-key">Not after</span><span class="num">{{.NotAfter}}</span></div>
+        <div class="cert-row"><span class="cert-key">Source</span><span>{{.SourceText}}</span></div>
+      </div>
+      {{- /* Countdown bar to notAfter: width is the remaining validity
+             lifetime (proportional units are exempt from the token rule);
+             the fill uses the reserved expiry semantics. */}}
+      <div class="cert-bar" role="img" aria-label="{{.Subject}} validity remaining: {{.BarPercent}}% of lifetime">
+        <div class="cert-bar-fill{{if .BarClass}} {{.BarClass}}{{end}}" style="width: {{.BarPercent}}%"></div>
+      </div>
+      <div class="cert-days num">{{.DaysText}}</div>
+    </article>
+    {{- end}}
+  </div>
+  <p class="hint">Source is inferred, not authoritative: the bundle mixes the chart's default (system)
+  CAs with certificates an operator appended; self-signed certificates are tagged custom.</p>
+</section>
+
+<section class="panel" aria-labelledby="pem-title">
+  {{- /* Raw PEM: native disclosure — monospace is reserved for PEM content
+         (guardrail 3); no JS needed. */}}
+  <details class="pem-details">
+    <summary id="pem-title">Raw PEM — {{.CertCount}} certificate{{if ne .CertCount 1}}s{{end}}</summary>
+    <pre class="pem-pre mono">{{.Raw}}</pre>
+  </details>
+</section>
+
+<section class="panel" aria-labelledby="cm-title">
+  <div class="panel-toolbar">
+    <h2 id="cm-title" class="panel-title">ConfigMap</h2>
+  </div>
+  <div class="cert-meta cm-meta">
+    <div class="cert-row"><span class="cert-key">Name</span><span>{{.ConfigMapName}}</span></div>
+    <div class="cert-row"><span class="cert-key">Namespace</span><span>{{.Namespace}}</span></div>
+    <div class="cert-row"><span class="cert-key">Key</span><span class="mono">{{.ConfigMapKey}}</span></div>
+    <div class="cert-row"><span class="cert-key">Last changed</span><span class="num" data-rv="{{.ResourceVersion}}">resourceVersion {{.ResourceVersion}}</span></div>
+  </div>
+  <p class="hint">resourceVersion is a last-changed proxy: any write to the ConfigMap bumps it.</p>
+</section>
+{{end}}
+{{end}}

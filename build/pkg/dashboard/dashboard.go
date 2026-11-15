@@ -77,6 +77,8 @@ func (s *Server) routes() {
 	// params are proxied) and the per-workload YAML drawer dispatch.
 	s.mux.HandleFunc("/ui/fragments/workloads", s.handleWorkloadRowsFragment)
 	s.mux.HandleFunc("/ui/fragments/workload/", s.handleWorkloadFragment)
+	// UI fragments (task 6): audit table rows (read), polled every 10s.
+	s.mux.HandleFunc("/ui/fragments/audit", s.handleAuditRowsFragment)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
 	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
 }
@@ -107,16 +109,19 @@ type navItem struct {
 
 // pageData feeds layout.html and the content templates. Summary carries the
 // overview fragment model for page=overview, Workloads the filter
-// preselection for page=workloads (other pages leave them nil — their
-// template sets never reference them).
+// preselection for page=workloads, Bundle and Settings the task-6 page models
+// (other pages leave them nil — their template sets never reference them).
 type pageData struct {
 	Title     string
 	Page      string
 	Engine    string
 	Version   string
+	ReadOnly  bool
 	Nav       []navItem
 	Summary   *summaryFragmentData
 	Workloads *workloadPageData
+	Bundle    *bundlePageData
+	Settings  *settingsView
 }
 
 // handleIndex serves the Portainer-style shell (spec §10.1): sidebar nav with
@@ -133,7 +138,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = uiPages[0].Name
 	}
-	data := pageData{Engine: "webhook", Version: Version}
+	data := pageData{Engine: "webhook", Version: Version, ReadOnly: s.deps.ReadOnly}
 	for _, p := range uiPages {
 		data.Nav = append(data.Nav, navItem{
 			Name: p.Name, Label: p.Label, Icon: p.Icon, Active: p.Name == name,
@@ -154,6 +159,15 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		// URL params preselect the filter bar (the overview drift card
 		// deep-links here with ?status=Missing&namespace=…).
 		data.Workloads = s.workloadsPageData(r.URL.Query())
+	}
+	if data.Page == "bundle" {
+		// The bundle read failure modes (missing ConfigMap, unwired reader,
+		// upstream errors) degrade to the page's empty/error states — never a
+		// 500 for a pre-provisioned cluster.
+		data.Bundle = s.bundlePageData(r.Context())
+	}
+	if data.Page == "settings" {
+		data.Settings = s.settingsPageData(r.Context())
 	}
 	tpl, ok := web.Page(data.Page)
 	if !ok {

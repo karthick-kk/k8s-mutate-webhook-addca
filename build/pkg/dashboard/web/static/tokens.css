@@ -104,6 +104,7 @@
   --dialog-max-w: 440px;
   --measure: 40ch;
   --stat-card-min: 180px;
+  --cert-card-min: 280px; /* bundle page cert card floor (task 6) */
   --toggle-w: 36px;
   --toggle-h: 20px;
   --spark-h: 96px; /* overview sparkline (fixed height: no swap layout shift) */

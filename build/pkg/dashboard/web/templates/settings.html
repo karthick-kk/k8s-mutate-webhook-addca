@@ -1,0 +1,112 @@
+{{define "content"}}
+{{template "settings-cards" .Settings}}
+
+<section class="panel" aria-labelledby="set-docs-title">
+  <div class="panel-toolbar">
+    <h2 id="set-docs-title" class="panel-title">Documentation</h2>
+  </div>
+  {{- /* Docs links into the project README sections (spec §10.2 page 7). */}}
+  <ul class="set-docs">
+    <li>
+      <a href="https://github.com/karthick-kk/k8s-mutate-webhook-addca#configuration" target="_blank" rel="noopener noreferrer">
+        <span>Configuration — chart values and environment variables</span>
+        <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-external-link"></use></svg>
+      </a>
+    </li>
+    <li>
+      <a href="https://github.com/karthick-kk/k8s-mutate-webhook-addca#adding-custom-ca-certificates" target="_blank" rel="noopener noreferrer">
+        <span>Adding custom CA certificates</span>
+        <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-external-link"></use></svg>
+      </a>
+    </li>
+    <li>
+      <a href="https://github.com/karthick-kk/k8s-mutate-webhook-addca#troubleshooting" target="_blank" rel="noopener noreferrer">
+        <span>Troubleshooting</span>
+        <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-external-link"></use></svg>
+      </a>
+    </li>
+  </ul>
+</section>
+
+{{- /* The refresh affordance re-reads the bundle ConfigMap (the only card
+       whose data can change while the page is open) via settings.js. */}}
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+<script src="/static/js/dash.js" defer></script>
+<script src="/static/js/settings.js" defer></script>
+{{end}}
+
+{{- /* settings-cards is the page's render model define, separated so the
+       engine != webhook branch (the MAP banner) is exercisable directly in
+       tests — the summary snapshot currently always reports "webhook".
+       Mirrors the overview page's summary-cards define. */}}
+{{define "settings-cards"}}
+{{if ne .Engine "webhook"}}
+<div class="banner" role="status">
+  <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+  <span>{{.Engine}} engine — admission is enforced by network policy; webhook stats and events are unavailable</span>
+</div>
+{{end}}
+
+<div class="stat-grid" role="group" aria-label="Server settings">
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-gear"></use></svg>
+      <span class="stat-label">Engine mode</span>
+    </div>
+    <div class="stat-value">{{.Engine}}</div>
+    {{- if eq .Engine "webhook"}}
+    <div class="stat-delta">admission via MutatingAdmissionWebhook — a stable API on every cluster version kubetrust supports</div>
+    {{- else}}
+    <div class="stat-delta">admission runs without the webhook — see the banner above</div>
+    {{- end}}
+    <p class="hint">Stats reflect this replica — use /metrics for aggregation across replicas.</p>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-check"></use></svg>
+      <span class="stat-label">Access mode</span>
+    </div>
+    <div class="stat-value">
+      {{- if .ReadOnly}}
+      <span class="chip chip-neutral">Read-only</span>
+      {{- else}}
+      <span class="chip chip-info">Read-write</span>
+      {{- end}}
+    </div>
+    {{- if .ReadOnly}}
+    <div class="stat-delta">write endpoints answer 403 — the UI hides write affordances</div>
+    {{- else}}
+    <div class="stat-delta">write endpoints enabled for this replica</div>
+    {{- end}}
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pods"></use></svg>
+      <span class="stat-label">Webhook version</span>
+    </div>
+    <div class="stat-value num" data-set-version>{{.Version}}</div>
+    <div class="stat-delta">build served by this replica</div>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-certificate"></use></svg>
+      <span class="stat-label">Trust bundle</span>
+      <button id="set-refresh" type="button" class="icon-btn" aria-label="Refresh trust bundle state">
+        <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-refresh"></use></svg>
+      </button>
+    </div>
+    {{- if .BundleConfigured}}
+    <div class="stat-value stat-value-sm" data-set-bundle-name>{{.BundleName}}</div>
+    <div class="stat-delta" data-set-bundle-meta>namespace {{.BundleNamespace}} · key <span class="mono">{{.BundleKey}}</span> · {{.BundleCertCount}} certs</div>
+    <div class="stat-delta num" data-set-bundle-rv>last changed: resourceVersion {{.BundleResourceVersion}}</div>
+    {{- else}}
+    <div class="stat-value stat-value-sm" data-set-bundle-name>—</div>
+    <span class="chip chip-neutral" data-set-bundle-state>not configured</span>
+    <p class="hint" data-set-bundle-hint>{{.BundleNotConfiguredHint}}</p>
+    {{- end}}
+  </article>
+</div>
+{{end}}

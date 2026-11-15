@@ -4,9 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -691,6 +697,8 @@ func TestStaticAssetsServed(t *testing.T) {
 		"/static/js/overview.js",
 		"/static/js/namespaces.js",
 		"/static/js/workloads.js",
+		"/static/js/events.js",
+		"/static/js/settings.js",
 	} {
 		w := e.getRaw(t, path)
 		require.Equal(t, http.StatusOK, w.Code, "%s must be served", path)
@@ -809,8 +817,8 @@ func TestSummaryFragmentEngineBanner(t *testing.T) {
 // TestOverviewPageRenders covers GET /?page=overview (task brief step 2-3):
 // the page inlines the cards region server-side, wires the sparkline region
 // with its screen-reader data table, the bundle chip skeleton, the live mini
-// feed (SSE ext, aria-live) and the page script. Other pages keep the
-// placeholder until their tasks land.
+// feed (SSE ext, aria-live) and the page script. Later tasks' pages render
+// from their own template sets (verified in their own tests).
 func TestOverviewPageRenders(t *testing.T) {
 	e := overviewEnv(t)
 	w := e.getRaw(t, "/?page=overview")
@@ -845,11 +853,13 @@ func TestOverviewPageRenders(t *testing.T) {
 	// The placeholder content is replaced by the real overview page.
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 
-	// Pages without a template file yet still serve the placeholder (the
-	// per-page template sets must not break them).
+	// Task 6: the bundle page renders its own content — here the empty state,
+	// since overviewEnv seeds no bundle ConfigMap (never the shell placeholder
+	// now that every nav page has a template).
 	w = e.getRaw(t, "/?page=bundle")
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "UI pages arrive in later tasks.")
+	assert.Contains(t, w.Body.String(), "empty-state")
+	assert.NotContains(t, w.Body.String(), "UI pages arrive in later tasks.")
 }
 
 // --- Task 4: namespaces page, row toggle + drawer fragments ---
@@ -1547,4 +1557,354 @@ func TestWorkloadYamlFragmentTruncates(t *testing.T) {
 	assert.Contains(t, body, "kubectl get -o yaml", "the notice must name where the full content lives")
 	assert.NotContains(t, body, strings.Repeat("a", 300*1024), "the full object must not render")
 	assert.Less(t, len(body), 300*1024, "the drawer body must stay under the rendered cap")
+}
+
+// --- Task 6: trust bundle, events, audit and settings pages ---
+
+// testCertPEM returns a PEM block for a self-signed CA certificate with the
+// given CN expiring in the given days (mirrors pkg/bundle's fixture maker).
+func testCertPEM(t *testing.T, cn string, days int) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: cn},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Duration(days) * 24 * time.Hour),
+		IsCA:         true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+// bundleConfigMap builds the trust-bundle ConfigMap fixture: three certs
+// covering every expiry severity (365d ok, 20d warning, 3d critical), the
+// resourceVersion the bundle page surfaces as the last-changed proxy.
+func bundleConfigMap(t *testing.T) *corev1.ConfigMap {
+	t.Helper()
+	raw := string(testCertPEM(t, "system-ca", 365)) +
+		string(testCertPEM(t, "aging-ca", 20)) +
+		string(testCertPEM(t, "dying-ca", 3))
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "trust-bundle", Namespace: "kubetrust-system", ResourceVersion: "42",
+		},
+		Data: map[string]string{"trust-bundle.pem": raw},
+	}
+}
+
+// bundleEnv seeds the full bundle data set on top of the default test env.
+func bundleEnv(t *testing.T) *testEnv {
+	t.Helper()
+	return newTestEnv(t, false, bundleConfigMap(t))
+}
+
+// TestBundlePageRenders covers GET /?page=bundle (task brief step 1): cert
+// cards with severity chips, fingerprints, validity dates and countdown bars,
+// the expiry warning banner listing the warning/critical subjects, the
+// informational source note, the raw PEM collapsible and the ConfigMap
+// metadata with resourceVersion as the last-changed proxy.
+func TestBundlePageRenders(t *testing.T) {
+	e := bundleEnv(t)
+	w := e.getRaw(t, "/?page=bundle")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// One card per cert, subject first.
+	assert.Equal(t, 3, strings.Count(body, `class="cert-card"`), "one card per certificate")
+	for _, subject := range []string{"system-ca", "aging-ca", "dying-ca"} {
+		assert.Contains(t, body, `class="cert-subject">`+subject+"</span>")
+	}
+
+	// Severity chips carry the payload's expirySeverity with reserved colors
+	// (ok green, warning amber <30d, critical red <7d — guardrail 6: text too).
+	assert.Contains(t, body, `<span class="chip chip-success">ok</span>`)
+	assert.Contains(t, body, `<span class="chip chip-warning">warning</span>`)
+	assert.Contains(t, body, `<span class="chip chip-danger">critical</span>`)
+
+	// Fingerprint: 16-hex with tabular numerals (mono is reserved for the PEM
+	// block — guardrail 3), dates: server-rendered UTC timestamps.
+	assert.Regexp(t, `<span class="num">[0-9a-f]{16}</span>`, body, "16-hex fingerprint")
+	assert.Contains(t, body, "Not before")
+	assert.Contains(t, body, "Not after")
+	assert.Regexp(t, `[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC`, body)
+
+	// Countdown bar to notAfter: fill width is data-driven; the fill picks the
+	// reserved semantic for warning/critical certs. Days text comes from the
+	// payload's truncated day count (20d fixture → 19 full days left).
+	assert.Regexp(t, `class="cert-bar-fill" style="width: [0-9]{1,3}%"`, body)
+	assert.Contains(t, body, `class="cert-bar-fill bar-warning"`)
+	assert.Contains(t, body, `class="cert-bar-fill bar-danger"`)
+	assert.Equal(t, 3, len(regexp.MustCompile(`class="cert-days num">[0-9]+d left</div>`).FindAllString(body, -1)),
+		"one countdown line per cert")
+
+	// Expiry banner: worst severity wins, lists every non-ok subject.
+	assert.Contains(t, body, `class="banner banner-danger"`)
+	assert.Contains(t, body, "dying-ca")
+	assert.Contains(t, body, "aging-ca")
+
+	// Source note + per-cert inferred source tag (all fixtures self-signed).
+	assert.Contains(t, body, "Source is inferred")
+	assert.Equal(t, 3, strings.Count(body, "custom (inferred)"))
+
+	// Raw PEM collapsible: native details/summary, monospace pre.
+	assert.Contains(t, body, `<details class="pem-details">`)
+	assert.Contains(t, body, "BEGIN CERTIFICATE")
+	assert.Contains(t, body, "pem-pre")
+
+	// ConfigMap metadata: name/namespace/key + resourceVersion proxy.
+	assert.Contains(t, body, `data-rv="42"`)
+	assert.Contains(t, body, "trust-bundle.pem")
+	assert.Contains(t, body, "kubetrust-system")
+}
+
+// TestBundlePageEmptyState: a missing bundle ConfigMap (the /api/bundle 404
+// case) renders the empty state with the CA_CONFIGMAP_NAMESPACE hint — the
+// page handler tolerates the miss, never a 500.
+func TestBundlePageEmptyState(t *testing.T) {
+	e := newTestEnv(t, false) // no ConfigMap
+	w := e.getRaw(t, "/?page=bundle")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "empty-state")
+	assert.Contains(t, body, "CA_CONFIGMAP_NAMESPACE")
+	assert.NotContains(t, body, `class="cert-card"`, "no cards without a bundle")
+	assert.NotContains(t, body, "BEGIN CERTIFICATE")
+}
+
+// TestBundlePageWithoutReader: CA_CONFIGMAP_NAMESPACE unset means main never
+// wires the bundle reader — the page degrades to the same empty state (the
+// /api/bundle 503 case), not a nil dereference.
+func TestBundlePageWithoutReader(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?page=bundle", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "empty-state")
+	assert.Contains(t, w.Body.String(), "CA_CONFIGMAP_NAMESPACE")
+}
+
+// TestBundleBodyErrorState covers the remaining read-failure branch (upstream
+// API errors → 502 on /api/bundle): the page body renders an error state with
+// the message, no cards. The branch is exercised directly on the template —
+// a failing cluster client is not available in this test suite.
+func TestBundleBodyErrorState(t *testing.T) {
+	tpl, ok := web.Page("bundle")
+	require.True(t, ok)
+	var buf bytes.Buffer
+	require.NoError(t, tpl.ExecuteTemplate(&buf, "bundle-body", bundlePageData{
+		ErrorText: "connection refused — refresh to retry",
+	}))
+	body := buf.String()
+	assert.Contains(t, body, "empty-state")
+	assert.Contains(t, body, "connection refused")
+	assert.NotContains(t, body, `class="cert-card"`)
+	assert.NotContains(t, body, `class="banner`)
+}
+
+// TestEventsPageRenders covers GET /?page=events: the full-height SSE table
+// (htmx SSE ext sink + status chip), the pause button with its buffered-count
+// badge, the client-side filter chips (decision, kind, engine), the empty
+// state and the page script wiring.
+func TestEventsPageRenders(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/?page=events")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// SSE wiring: stream connects through the htmx SSE extension; the sink
+	// element turns frames into htmx:sseMessage events (reconnect replays
+	// from Last-Event-ID natively via EventSource).
+	assert.Contains(t, body, `sse-connect="/api/events"`)
+	assert.Contains(t, body, `hx-trigger="sse:admission"`)
+
+	// Table columns: time, kind, name, namespace, decision, reason, engine.
+	for _, col := range []string{"Time", "Kind", "Name", "Namespace", "Decision", "Reason", "Engine"} {
+		assert.Contains(t, body, "<th scope=\"col\">"+col+"</th>", "events table column %q missing", col)
+	}
+
+	// Live region (guardrail 10) + fixed-height rows are CSS; the region exists.
+	assert.Contains(t, body, `aria-live="polite"`)
+	assert.Contains(t, body, `id="ev-rows"`)
+
+	// Empty state while waiting for the first frames.
+	assert.Contains(t, body, "Waiting for admission events")
+
+	// Pause control: pressed state + buffered count badge next to it.
+	assert.Contains(t, body, `id="ev-pause"`)
+	assert.Contains(t, body, `aria-pressed="false"`)
+	assert.Contains(t, body, `id="ev-paused-badge"`)
+
+	// Filter chips: decision, kind and engine groups (client-side).
+	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="injected"`)
+	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="missing"`)
+	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="error"`)
+	assert.Contains(t, body, `data-ev-filter="kind" data-ev-value="Pod"`)
+	assert.Contains(t, body, `data-ev-filter="kind" data-ev-value="CronJob"`)
+	assert.Contains(t, body, `data-ev-filter="engine" data-ev-value="webhook"`)
+	assert.Contains(t, body, `data-ev-filter="engine" data-ev-value="map"`)
+
+	// Connection status chip (live/connecting/paused) as on the overview feed.
+	assert.Contains(t, body, `id="ev-status"`)
+
+	// Page script only: events.js is self-contained (no dash.js helpers used).
+	assert.Contains(t, body, `<script src="/static/js/events.js" defer></script>`)
+}
+
+// TestAuditRowsFragment covers GET /ui/fragments/audit (task brief step 2):
+// the audit table's tbody content, newest first, from the in-memory ring —
+// the same data /api/audit serves, no extra JSON hop.
+func TestAuditRowsFragment(t *testing.T) {
+	e := newTestEnv(t, false)
+	e.srv.audit.Record("namespace.toggle", "prod", "10.0.0.1")
+	e.srv.audit.Record("workload.restart", "Deployment/prod/web", "10.0.0.2")
+
+	w := e.getRaw(t, "/ui/fragments/audit")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Swapped content only: the tbody and its poll wiring stay on the page.
+	assert.NotContains(t, body, `id="au-rows"`)
+	assert.NotContains(t, body, `hx-get=`)
+
+	// Rows carry action, target, source IP and a server-rendered timestamp.
+	assert.Contains(t, body, "<td>namespace.toggle</td>")
+	assert.Contains(t, body, "<td>workload.restart</td>")
+	assert.Contains(t, body, "<td>Deployment/prod/web</td>")
+	assert.Contains(t, body, "<td>10.0.0.2</td>")
+	assert.Regexp(t, `<td class="num">[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}</td>`, body)
+
+	// Newest first (ring order).
+	assert.Less(t, strings.Index(body, "workload.restart"), strings.Index(body, "namespace.toggle"))
+}
+
+// TestAuditRowsFragmentEmpty: an empty ring renders the empty state with the
+// action that fills it (guardrail 7).
+func TestAuditRowsFragmentEmpty(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/ui/fragments/audit")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "empty-state")
+	assert.Contains(t, body, "No audit entries yet")
+	assert.NotContains(t, body, "<td>namespace.")
+}
+
+// TestAuditPageRenders covers GET /?page=audit: the polled tbody (load +
+// every 10s), the source-IP honesty note, skeleton loading rows and the
+// read-only chip that only renders in read-only mode.
+func TestAuditPageRenders(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/?page=audit")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	assert.Contains(t, body, `hx-get="/ui/fragments/audit"`)
+	assert.Contains(t, body, `hx-trigger="load, every 10s"`)
+	assert.Contains(t, body, "Time (UTC)")
+	assert.Contains(t, body, "source IP only", "the network-secured honesty note")
+	assert.Contains(t, body, "10s", "poll cadence visible to the operator")
+	assert.Contains(t, body, `class="skeleton`, "loading rows until the fragment lands")
+	assert.NotContains(t, body, "Read-only", "writable replica shows no read-only chip")
+
+	ro := newTestEnv(t, true)
+	body = ro.getRaw(t, "/?page=audit").Body.String()
+	assert.Contains(t, body, `<span class="chip chip-neutral">Read-only</span>`)
+}
+
+// TestSettingsPageRenders covers GET /?page=settings: engine card with the
+// compatibility note (no MAP banner while engine == webhook), read-write
+// indicator, webhook version, bundle ConfigMap metadata from the bundle
+// payload, the HA stats-scope note and the README docs links.
+func TestSettingsPageRenders(t *testing.T) {
+	e := bundleEnv(t)
+	w := e.getRaw(t, "/?page=settings")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// Engine card + compatibility note; no MAP banner on the webhook engine.
+	assert.Contains(t, body, "Engine mode")
+	assert.Contains(t, body, "MutatingAdmissionWebhook")
+	assert.NotContains(t, body, "engine — admission is enforced by network policy")
+
+	// Read-write indicator (data-driven, not hidden server-side).
+	assert.Contains(t, body, `<span class="chip chip-info">Read-write</span>`)
+
+	// Webhook version.
+	assert.Contains(t, body, `data-set-version>dev</div>`)
+
+	// Bundle ConfigMap metadata from the /api/bundle payload.
+	assert.Contains(t, body, `data-set-bundle-name>trust-bundle</div>`)
+	assert.Contains(t, body, "kubetrust-system")
+	assert.Contains(t, body, "trust-bundle.pem")
+	assert.Contains(t, body, `data-set-bundle-rv>last changed: resourceVersion 42</div>`)
+
+	// HA stats-scope note.
+	assert.Contains(t, body, "/metrics", "the HA aggregation note names the metrics endpoint")
+
+	// Docs links into the README sections.
+	assert.Contains(t, body, `href="https://github.com/karthick-kk/k8s-mutate-webhook-addca#configuration"`)
+	assert.Contains(t, body, `href="https://github.com/karthick-kk/k8s-mutate-webhook-addca#troubleshooting"`)
+
+	// Refresh affordance wired by settings.js.
+	assert.Contains(t, body, `<script src="/static/js/dash.js" defer></script>`)
+	assert.Contains(t, body, `<script src="/static/js/settings.js" defer></script>`)
+}
+
+// TestSettingsReadOnlyIndicator: read-only mode flips the access card's chip
+// and note (data-driven — the page renders in both modes).
+func TestSettingsReadOnlyIndicator(t *testing.T) {
+	e := newTestEnv(t, true, bundleConfigMap(t))
+	w := e.getRaw(t, "/?page=settings")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `<span class="chip chip-neutral">Read-only</span>`)
+	assert.Contains(t, body, "403")
+	assert.NotContains(t, body, "Read-write")
+}
+
+// TestSettingsBundleNotConfigured: a missing bundle ConfigMap degrades the
+// bundle card to "not configured" with the CA_CONFIGMAP_NAMESPACE hint —
+// never a 500.
+func TestSettingsBundleNotConfigured(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/?page=settings")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "not configured")
+	assert.Contains(t, body, "CA_CONFIGMAP_NAMESPACE")
+	assert.NotContains(t, body, `data-set-bundle-name>trust-bundle`)
+}
+
+// TestSettingsCardsMAPBanner exercises the engine != webhook branch directly
+// (the summary snapshot currently always reports "webhook"): the MAP banner
+// renders instead of the compatibility note.
+func TestSettingsCardsMAPBanner(t *testing.T) {
+	tpl, ok := web.Page("settings")
+	require.True(t, ok)
+	var buf bytes.Buffer
+	require.NoError(t, tpl.ExecuteTemplate(&buf, "settings-cards", settingsView{
+		Engine: "map", ReadOnly: true, Version: "dev",
+		BundleNotConfiguredHint: "set CA_CONFIGMAP_NAMESPACE",
+	}))
+	body := buf.String()
+	assert.Contains(t, body, "map engine")
+	assert.Contains(t, body, "network policy")
+	assert.NotContains(t, body, "MutatingAdmissionWebhook")
+	assert.Contains(t, body, `<span class="chip chip-neutral">Read-only</span>`)
+}
+
+// TestTask6PagesRenderWithoutDeps: cold start (nil bundle reader, empty
+// audit) — every new page still renders 200, degrading to its empty states.
+func TestTask6PagesRenderWithoutDeps(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	for _, page := range []string{"bundle", "events", "audit", "settings"} {
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?page="+page, nil))
+		assert.Equal(t, http.StatusOK, w.Code, "?page=%s must render on cold start", page)
+	}
 }

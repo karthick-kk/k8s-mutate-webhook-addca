@@ -1,8 +1,9 @@
 // handlers_ui.go serves the server-rendered UI beyond the shell: the overview
 // page's polled summary fragment (task 3), the namespaces page's table
-// fragments (task 4: rows, row toggle, per-namespace drawer) and the
-// workloads page's fragments (task 5: filtered rows, YAML drawer). Page
-// handlers stay in dashboard.go; write handlers live in handlers_write.go,
+// fragments (task 4: rows, row toggle, per-namespace drawer), the workloads
+// page's fragments (task 5: filtered rows, YAML drawer) and the task-6 pages'
+// render models (trust bundle cards, audit rows fragment, settings cards).
+// Page handlers stay in dashboard.go; write handlers live in handlers_write.go,
 // reads in handlers_read.go.
 package dashboard
 
@@ -23,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/bundle"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard/web"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
@@ -603,4 +605,267 @@ func (s *Server) handleWorkloadFragment(w http.ResponseWriter, r *http.Request) 
 		v.YAML = truncateYAML(y)
 	}
 	renderFragment(w, "workloads", "yaml-drawer", v)
+}
+
+// --- Trust Bundle page (task 6) ---
+
+// bundleCertView is one cert card's render model. Chip variant, countdown-bar
+// percent/class, date texts and the inferred source tag are precomputed here
+// so the template needs no helper funcs (task-3 pattern).
+type bundleCertView struct {
+	Subject      string
+	Issuer       string
+	Fingerprint  string // sha256 hex, first 16 chars (from the bundle payload)
+	NotBefore    string
+	NotAfter     string
+	DaysText     string // "365d left", "<1d left", "expired"
+	SeverityText string // expirySeverity from the payload: ok | warning | critical
+	ChipClass    string
+	BarClass     string // "" (primary), "bar-warning", "bar-danger"
+	BarPercent   int    // remaining validity lifetime, clamped 0-100
+	SourceText   string // "system (inferred)" or "custom (inferred)"
+}
+
+// bundlePageData is the Trust Bundle page's render model. Exactly one of
+// Missing (expected empty state: no ConfigMap, or the reader is not
+// configured), ErrorText (upstream read failure) or the populated fields is
+// set — the page handler tolerates every /api/bundle failure mode instead of
+// surfacing a 500 (task brief: empty/error states, never a broken page).
+type bundlePageData struct {
+	Missing     bool
+	MissingHint string
+	ErrorText   string
+	BannerText  string // expiry warning banner; empty hides it
+	BannerClass string // "banner-warning" | "banner-danger"
+
+	ConfigMapName   string
+	ConfigMapKey    string
+	Namespace       string
+	ResourceVersion string
+	CertCount       int
+	Certs           []bundleCertView
+	Warnings        []string
+	Raw             string
+}
+
+// bundleTimeLayout is the card date format: UTC with an explicit marker so
+// the operator never guesses the dashboard's timezone.
+const bundleTimeLayout = "2006-01-02 15:04 UTC"
+
+// bundleCertViews maps the payload's certs to the card render model. The
+// countdown bar's fill is the remaining fraction of the certificate's
+// validity window (percent lifetime left, not percent days of the 30d window
+// — the visual fades over the cert's whole life).
+func bundleCertViews(info *bundle.BundleInfo, now time.Time) []bundleCertView {
+	out := make([]bundleCertView, 0, len(info.Certs))
+	for _, c := range info.Certs {
+		v := bundleCertView{
+			Subject:      c.Subject,
+			Issuer:       c.Issuer,
+			Fingerprint:  c.Fingerprint,
+			NotBefore:    c.NotBefore.UTC().Format(bundleTimeLayout),
+			NotAfter:     c.NotAfter.UTC().Format(bundleTimeLayout),
+			SeverityText: c.ExpirySeverity,
+			ChipClass:    "chip-success",
+		}
+		switch {
+		case c.Expired || c.DaysToExpiry <= 0:
+			v.DaysText = "expired"
+			v.ChipClass = "chip-danger"
+			v.BarClass = "bar-danger"
+		case c.ExpirySeverity == "critical": // <7d
+			v.DaysText = fmt.Sprintf("%dd left", c.DaysToExpiry)
+			v.ChipClass = "chip-danger"
+			v.BarClass = "bar-danger"
+		case c.ExpirySeverity == "warning": // <30d
+			v.DaysText = fmt.Sprintf("%dd left", c.DaysToExpiry)
+			v.ChipClass = "chip-warning"
+			v.BarClass = "bar-warning"
+		default:
+			v.DaysText = fmt.Sprintf("%dd left", c.DaysToExpiry)
+		}
+		v.BarPercent = expiryPercent(c.NotBefore, c.NotAfter, now)
+		// Source tag (informational, brief step 1): self-signed certificates
+		// are tagged custom, everything else system — the chart's trust-manager
+		// bundle mixes default CAs with operator-appended ones, and the cert
+		// alone cannot prove provenance, hence "inferred".
+		if strings.EqualFold(c.Issuer, c.Subject) {
+			v.SourceText = "custom (inferred)"
+		} else {
+			v.SourceText = "system (inferred)"
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// expiryPercent returns the remaining validity lifetime as a percent, clamped
+// to 0-100; a degenerate window (notAfter <= notBefore) reads as 0.
+func expiryPercent(notBefore, notAfter, now time.Time) int {
+	total := notAfter.Sub(notBefore)
+	if total <= 0 {
+		return 0
+	}
+	left := notAfter.Sub(now)
+	if left <= 0 {
+		return 0
+	}
+	if left >= total {
+		return 100
+	}
+	return int(left * 100 / total)
+}
+
+// bundleBanner builds the expiry warning banner: the worst severity wins
+// (critical red over warning amber — the reserved expiry semantics) and the
+// text names every non-ok subject. Bundle parse warnings ride along only
+// when no cert is already warning/critical.
+func bundleBanner(info *bundle.BundleInfo) (text, class string) {
+	var critical, warning []string
+	for _, c := range info.Certs {
+		switch {
+		case c.ExpirySeverity == "critical" || c.Expired:
+			critical = append(critical, c.Subject)
+		case c.ExpirySeverity == "warning":
+			warning = append(warning, c.Subject)
+		}
+	}
+	if len(critical) > 0 {
+		return "Expired or expiring within 7 days: " + strings.Join(critical, ", ") +
+			" — rotate before pods pick up an untrusted CA.", "banner-danger"
+	}
+	if len(warning) > 0 {
+		return "Expiring within 30 days: " + strings.Join(warning, ", ") +
+			" — plan a rotation.", "banner-warning"
+	}
+	if len(info.Warnings) > 0 {
+		return "Bundle warnings: " + strings.Join(info.Warnings, "; "), "banner-warning"
+	}
+	return "", ""
+}
+
+// bundlePageData builds the Trust Bundle page's model from the same
+// bundle.Reader the /api/bundle endpoint serves — no extra JSON hop. A
+// missing ConfigMap (404) and an unwired reader (503) both degrade to the
+// empty state with the CA_CONFIGMAP_NAMESPACE hint; every other read failure
+// renders the error state with the upstream message.
+func (s *Server) bundlePageData(ctx context.Context) *bundlePageData {
+	if s.deps.Bundle == nil {
+		return &bundlePageData{
+			Missing: true,
+			MissingHint: "The bundle reader is not configured — set CA_CONFIGMAP_NAMESPACE " +
+				"(with CA_CONFIGMAP_NAME / CA_CONFIGMAP_KEY) to the ConfigMap kubetrust injects, then restart.",
+		}
+	}
+	info, err := s.deps.Bundle.Read(ctx)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return &bundlePageData{
+				Missing: true,
+				MissingHint: "No trust bundle ConfigMap found — check CA_CONFIGMAP_NAMESPACE, " +
+					"CA_CONFIGMAP_NAME and CA_CONFIGMAP_KEY, or provision the bundle via the chart, then refresh.",
+			}
+		}
+		return &bundlePageData{
+			ErrorText: fmt.Sprintf("Could not read the trust bundle — %v. Refresh to retry.", err),
+		}
+	}
+	text, class := bundleBanner(info)
+	return &bundlePageData{
+		BannerText:      text,
+		BannerClass:     class,
+		ConfigMapName:   info.ConfigMapName,
+		ConfigMapKey:    info.ConfigMapKey,
+		Namespace:       info.Namespace,
+		ResourceVersion: info.ResourceVersion,
+		CertCount:       info.CertCount,
+		Certs:           bundleCertViews(info, time.Now()),
+		Warnings:        info.Warnings,
+		Raw:             info.Raw,
+	}
+}
+
+// --- Audit page (task 6) ---
+
+// auditRowView is one audit-table row: the ring entry with a server-rendered
+// timestamp (the fragment is HTML — the client never parses dates).
+type auditRowView struct {
+	Time     string
+	Action   string
+	Target   string
+	SourceIP string
+}
+
+// auditTimeLayout is the audit table's timestamp format; the date stays on
+// the row because audit entries outlive the session that wrote them.
+const auditTimeLayout = "2006-01-02 15:04:05"
+
+// auditRowViews maps the ring's newest-first entries to the table rows.
+// Timestamps render in UTC (the header says so), matching the bundle page's
+// date convention — the dashboard never guesses the viewer's timezone.
+func auditRowViews(entries []AuditEntry) []auditRowView {
+	out := make([]auditRowView, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, auditRowView{
+			Time:     e.Time.UTC().Format(auditTimeLayout),
+			Action:   e.Action,
+			Target:   e.Target,
+			SourceIP: e.SourceIP,
+		})
+	}
+	return out
+}
+
+// handleAuditRowsFragment serves the audit table's tbody content: the same
+// newest-first ring /api/audit reads, rendered as rows (or the empty state).
+// The page polls it every 10s via hx-trigger; responses are no-store so every
+// poll is fresh.
+func (s *Server) handleAuditRowsFragment(w http.ResponseWriter, r *http.Request) {
+	renderFragment(w, "audit", "audit-rows", auditRowViews(s.audit.Recent(defaultAuditHistory)))
+}
+
+// --- Settings page (task 6) ---
+
+// settingsView is the Settings page's render model: the engine/read-only/
+// version triple from the same snapshot /api/summary serves (no extra JSON
+// hop), plus the bundle ConfigMap metadata from the bundle payload — read
+// failures degrade to the "not configured" state, never a 500.
+type settingsView struct {
+	Engine   string
+	ReadOnly bool
+	Version  string
+
+	BundleConfigured        bool
+	BundleName              string
+	BundleNamespace         string
+	BundleKey               string
+	BundleResourceVersion   string
+	BundleCertCount         int
+	BundleNotConfiguredHint string
+}
+
+// settingsPageData builds the model. The bundle card tolerates every
+// /api/bundle failure mode: 404 (pre-provision) and 503 (reader unwired)
+// render "not configured" with the CA_CONFIGMAP_NAMESPACE hint.
+func (s *Server) settingsPageData(ctx context.Context) *settingsView {
+	snap := s.summarySnapshot()
+	v := &settingsView{
+		Engine:   snap.Engine,
+		ReadOnly: s.deps.ReadOnly,
+		Version:  snap.Version,
+	}
+	if s.deps.Bundle != nil {
+		if info, err := s.deps.Bundle.Read(ctx); err == nil {
+			v.BundleConfigured = true
+			v.BundleName = info.ConfigMapName
+			v.BundleNamespace = info.Namespace
+			v.BundleKey = info.ConfigMapKey
+			v.BundleResourceVersion = info.ResourceVersion
+			v.BundleCertCount = info.CertCount
+			return v
+		}
+	}
+	v.BundleNotConfiguredHint = "No trust bundle ConfigMap found — set CA_CONFIGMAP_NAMESPACE " +
+		"(with CA_CONFIGMAP_NAME / CA_CONFIGMAP_KEY) so the dashboard can locate the bundle."
+	return v
 }

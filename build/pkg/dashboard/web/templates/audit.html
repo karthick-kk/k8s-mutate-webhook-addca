@@ -1,0 +1,81 @@
+{{define "content"}}
+<section class="panel" aria-labelledby="au-table-title">
+  <div class="panel-toolbar">
+    <h2 id="au-table-title" class="panel-title">Dashboard actions</h2>
+    <span class="stat-delta">in-memory ring, newest first · per replica</span>
+    {{- /* Read-only surfaces as a data-driven chip (the audit ring still
+           records the 403s read-only mode answers with). */}}
+    {{if .ReadOnly}}<span class="chip chip-neutral">Read-only</span>{{end}}
+    <button id="au-refresh" type="button" class="icon-btn" aria-label="Refresh audit log"
+            hx-get="/ui/fragments/audit" hx-target="#au-rows" hx-swap="innerHTML">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-refresh"></use></svg>
+    </button>
+  </div>
+
+  {{- /* Honesty note (spec §10.2): network-secured auth means no user
+         identity — the audit trail records the source IP only. */}}
+  <p class="hint au-note">Network-secured mode records the source IP only — the dashboard has no user identity.</p>
+
+  <div class="table-wrap">
+    <table class="table" aria-label="Dashboard UI actions">
+      <thead>
+        <tr>
+          <th scope="col">Time (UTC)</th>
+          <th scope="col">Action</th>
+          <th scope="col">Target</th>
+          <th scope="col">Source IP</th>
+        </tr>
+      </thead>
+      <tbody id="au-rows"
+             hx-get="/ui/fragments/audit"
+             hx-trigger="load, every 10s"
+             hx-target="this" hx-swap="innerHTML">
+        {{- /* Loading state: skeleton rows until the fragment fetch lands
+               (guardrail 7; row height reserved by .table td — no shift).
+               The poll keeps the table current while the page stays open. */}}
+        <tr>
+          <td class="num"><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td class="num"><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-40"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+        <tr>
+          <td class="num"><span class="skeleton sk sk-32"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-24"></span></td>
+          <td><span class="skeleton sk sk-16"></span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{- /* audit-rows is the tbody content the fragment endpoint serves (and the
+       refresh button swaps in): rows newest-first, or the empty state naming
+       the action that fills the ring (guardrail 7). */}}
+{{define "audit-rows"}}
+{{- if .}}
+{{- range .}}
+<tr>
+  <td class="num">{{.Time}}</td>
+  <td>{{.Action}}</td>
+  <td>{{.Target}}</td>
+  <td>{{.SourceIP}}</td>
+</tr>
+{{- end}}
+{{- else}}
+<tr><td colspan="4">
+  <div class="empty-state">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-list"></use></svg>
+    <p>No audit entries yet — actions you take in the dashboard (toggles, exclusions, restarts) appear here.</p>
+  </div>
+</td></tr>
+{{- end}}
+{{end}}

@@ -1,0 +1,78 @@
+{{define "content"}}
+{{- /* Events page (task 6): the full-height SSE admission table. The
+       #ev-stream wrapper connects the htmx SSE extension; the hidden sink
+       element turns `event: admission` frames into htmx:sseMessage events —
+       nothing is swapped into the DOM by the extension, events.js builds the
+       rows with textContent only. Reconnects replay from Last-Event-ID
+       natively (EventSource re-sends it; /api/events honors the header). */}}
+<div id="ev-stream" hx-ext="sse" sse-connect="/api/events">
+  <section class="panel" aria-labelledby="ev-table-title">
+    <div class="panel-toolbar">
+      <h2 id="ev-table-title" class="panel-title">Admission events</h2>
+      <span id="ev-status" class="chip chip-neutral" role="status">connecting…</span>
+      <span id="ev-paused-badge" class="chip chip-warning" hidden></span>
+      <button id="ev-pause" type="button" class="btn btn-secondary" aria-pressed="false"
+              aria-label="Pause live event updates">Pause</button>
+    </div>
+
+    {{- /* Client-side filter chips (brief step 1): single-select per group;
+           clicking the active chip clears it. events.js hides non-matching
+           rows — the server never re-renders this table. */}}
+    <div class="filter-bar ev-filterbar" role="group" aria-label="Filter events">
+      <span class="ev-filter-label" id="ev-filter-decision-label">Decision</span>
+      <span role="group" aria-labelledby="ev-filter-decision-label">
+        <button type="button" class="chip chip-filter chip-success" data-ev-filter="decision" data-ev-value="injected" aria-pressed="false">injected</button>
+        <button type="button" class="chip chip-filter chip-danger" data-ev-filter="decision" data-ev-value="missing" aria-pressed="false">missing</button>
+        <button type="button" class="chip chip-filter chip-danger" data-ev-filter="decision" data-ev-value="error" aria-pressed="false">error</button>
+      </span>
+      <span class="ev-filter-label" id="ev-filter-kind-label">Kind</span>
+      <span role="group" aria-labelledby="ev-filter-kind-label">
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="Pod" aria-pressed="false">Pod</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="Deployment" aria-pressed="false">Deployment</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="StatefulSet" aria-pressed="false">StatefulSet</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="DaemonSet" aria-pressed="false">DaemonSet</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="Job" aria-pressed="false">Job</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="CronJob" aria-pressed="false">CronJob</button>
+      </span>
+      <span class="ev-filter-label" id="ev-filter-engine-label">Engine</span>
+      <span role="group" aria-labelledby="ev-filter-engine-label">
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="engine" data-ev-value="webhook" aria-pressed="false">webhook</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="engine" data-ev-value="map" aria-pressed="false">map</button>
+      </span>
+    </div>
+
+    <div class="table-wrap ev-table-wrap" aria-live="polite">
+      {{- /* Full-height table: the wrap scrolls under a sticky header; row
+             height is reserved by .table td, so arrivals never shift layout
+             (guardrail 11). */}}
+      <table class="table" aria-label="Live admission events">
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Kind</th>
+            <th scope="col">Name</th>
+            <th scope="col">Namespace</th>
+            <th scope="col">Decision</th>
+            <th scope="col">Reason</th>
+            <th scope="col">Engine</th>
+          </tr>
+        </thead>
+        <tbody id="ev-rows">
+          <tr class="ev-empty">
+            <td colspan="7">
+              <div class="empty-state">
+                <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pulse"></use></svg>
+                <p>Waiting for admission events — events appear as pods are admitted in enabled namespaces.</p>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {{- /* SSE trigger sink: processes frames, renders nothing (task-3 pattern). */}}
+  <span class="ev-sink" hx-trigger="sse:admission" aria-hidden="true"></span>
+</div>
+<script src="/static/js/events.js" defer></script>
+{{end}}

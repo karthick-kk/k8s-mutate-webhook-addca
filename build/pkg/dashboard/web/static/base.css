@@ -1138,3 +1138,202 @@ dialog.confirm-dialog::backdrop {
   font-size: var(--text-sm);
   line-height: 1.5;
 }
+
+/* ---------- Trust Bundle page (task 6) ---------- */
+
+/* Cert cards: one card per certificate in the bundle. Reuses the card
+   geometry (radius-lg, shadow-1, surface fill) — no new component family. */
+.cert-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cert-card-min), 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.cert-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+}
+
+.cert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cert-subject {
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cert-meta {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-xs);
+}
+
+.cert-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--table-row-dense-h);
+  align-items: center;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cert-meta .cert-row:last-child {
+  border-bottom: none;
+}
+
+.cert-key {
+  color: var(--color-text-muted);
+}
+
+/* Countdown bar to notAfter: track is neutral, the fill takes the reserved
+   expiry semantics only when the cert is warning/critical (usage rules). */
+.cert-bar {
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-alt);
+  overflow: hidden;
+}
+
+.cert-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.cert-bar-fill.bar-warning {
+  background: var(--color-warning);
+}
+
+.cert-bar-fill.bar-danger {
+  background: var(--color-danger);
+}
+
+.cert-days {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+/* Expiry banner variants: same shape as the engine banner, reserved semantic
+   pairs for the expiry meanings (warning <30d, danger <7d/expired). */
+.banner.banner-warning {
+  border-color: var(--color-warning-chip-border);
+  background: var(--color-warning-chip-bg);
+  color: var(--color-warning);
+}
+
+.banner.banner-danger {
+  border-color: var(--color-danger-chip-border);
+  background: var(--color-danger-chip-bg);
+  color: var(--color-danger);
+}
+
+/* Raw PEM disclosure: summary styled as a section heading, the pre shares
+   the YAML viewer's monospace block (mono reserved for both). */
+.pem-details > summary {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pem-pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.cm-meta {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Events page (task 6) ---------- */
+
+/* Full-height live table: the wrap scrolls under its sticky header; row
+   heights are reserved by .table td so SSE arrivals never shift layout. */
+.ev-table-wrap {
+  max-height: min(60vh, calc(var(--table-row-h) * 14));
+  overflow-y: auto;
+}
+
+.ev-filterbar .ev-filter-label {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+/* SSE trigger sink: processes frames, renders nothing (task-3 pattern). */
+.ev-sink {
+  display: none;
+}
+
+/* Hidden-attribute beats the chip's display rule (the paused-count badge is
+   a chip that must collapse when empty). */
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- Audit page (task 6) ---------- */
+
+.au-note {
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ---------- Settings page (task 6) ---------- */
+
+/* Long string values (ConfigMap name) read better below stat size — a
+   stat-card value variant, not a new component. */
+.stat-value-sm {
+  font-size: var(--text-lg);
+}
+
+.set-docs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-docs li {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.set-docs li:last-child {
+  border-bottom: none;
+}
+
+.set-docs a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--table-row-h);
+  padding: 0 var(--space-3);
+  color: var(--color-link);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.set-docs a:hover {
+  text-decoration: underline;
+}
+
+.set-docs .icon {
+  color: var(--color-text-muted);
+}
