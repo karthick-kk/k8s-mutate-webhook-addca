@@ -17,7 +17,9 @@ const injectionScanWindow = 1000
 
 // summaryView is the overview snapshot behind /api/summary and the overview
 // page's summary fragment (task 3). Field names mirror the JSON payload; the
-// shape of /api/summary itself is pinned (spec §11) and stays untouched.
+// shape of /api/summary itself is pinned (spec §11) — EngineWarning is the one
+// additive field (phase 5 final review, spec §5.2 red banner) and is omitted
+// from the JSON payload when empty.
 type summaryView struct {
 	NamespacesEnabled  int
 	NamespacesTotal    int
@@ -30,6 +32,7 @@ type summaryView struct {
 	InjectionsLast24h  int
 	DecisionCounters   map[string]uint64
 	Engine             string
+	EngineWarning      string
 	Version            string
 }
 
@@ -49,6 +52,19 @@ func (s *Server) engineMode() string {
 	return "webhook"
 }
 
+// engineWarning reports the startup MAP compatibility discovery result
+// threaded by main into Deps.EngineWarning (spec §5.2): non-empty means
+// ENGINE_MODE=map on a cluster that does not serve the MutatingAdmissionPolicy
+// API — NO injection is active. Like engineMode it normalizes defensively: the
+// warning only ever surfaces in map mode, so a garbage Engine value cannot
+// carry a warning it could not have earned.
+func (s *Server) engineWarning() string {
+	if s.engineMode() != "map" {
+		return ""
+	}
+	return s.deps.EngineWarning
+}
+
 // summarySnapshot computes the overview snapshot in one pass from the same
 // in-process deps as /api/summary. Every input is an in-process snapshot, so
 // cluster-data problems degrade to zero values (fail-open) rather than 500s —
@@ -57,6 +73,7 @@ func (s *Server) engineMode() string {
 func (s *Server) summarySnapshot() summaryView {
 	v := summaryView{
 		Engine:           s.engineMode(),
+		EngineWarning:    s.engineWarning(),
 		Version:          Version,
 		DecisionCounters: map[string]uint64{},
 	}
@@ -91,10 +108,13 @@ func (s *Server) summarySnapshot() summaryView {
 	return v
 }
 
-// handleSummary renders the overview payload (spec §11).
+// handleSummary renders the overview payload (spec §11). engineWarning is the
+// one additive field (spec §5.2 red banner): present only when the startup
+// MAP discovery failed, absent otherwise — the pinned shape is unchanged for
+// healthy clusters.
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	v := s.summarySnapshot()
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"namespacesEnabled": v.NamespacesEnabled,
 		"namespacesTotal":   v.NamespacesTotal,
 		"workloads": map[string]int{
@@ -108,7 +128,11 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 		"engine":            v.Engine,
 		"readOnly":          s.deps.ReadOnly,
 		"version":           v.Version,
-	})
+	}
+	if v.EngineWarning != "" {
+		payload["engineWarning"] = v.EngineWarning
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // injectionsLast24h counts "injected" decisions in the trailing 24h, scanning

@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
@@ -376,4 +377,97 @@ func TestNormalizeEngineMode(t *testing.T) {
 	assert.Equal(t, "map", normalizeEngineMode("MAP"))
 	assert.Equal(t, "webhook", normalizeEngineMode(""))
 	assert.Equal(t, "webhook", normalizeEngineMode("banana"))
+}
+
+// --- Phase 5 final review: startup MAP discovery check (red banner, spec §5.2) ---
+
+// healthyMAPClient returns a fake clientset whose discovery serves the GA
+// MutatingAdmissionPolicy group/version — the "cluster is new enough" case.
+func healthyMAPClient() *fake.Clientset {
+	cs := fake.NewSimpleClientset()
+	cs.Discovery().(*fakediscovery.FakeDiscovery).Resources = []*metav1.APIResourceList{{
+		GroupVersion: "admissionregistration.k8s.io/v1",
+		APIResources: []metav1.APIResource{{Name: "mutatingadmissionpolicies"}},
+	}}
+	return cs
+}
+
+// TestMapDiscoveryWarning: the startup check returns the red-banner warning
+// exactly when discovery cannot serve admissionregistration.k8s.io/v1 — a
+// fake clientset's discovery has no resource lists by default, which is the
+// "k8s < 1.36" case. A MAP-capable discovery (or a nil client — no cluster,
+// no expectation) is healthy and returns no warning.
+func TestMapDiscoveryWarning(t *testing.T) {
+	warn := mapDiscoveryWarning(fake.NewSimpleClientset())
+	assert.Equal(t, engineWarningMessage, warn)
+	assert.Contains(t, warn, "does not serve admissionregistration.k8s.io/v1")
+
+	assert.Empty(t, mapDiscoveryWarning(healthyMAPClient()),
+		"cluster serving the MAP API must stay warning-free")
+	assert.Empty(t, mapDiscoveryWarning(nil),
+		"out-of-cluster (nil client) must stay warning-free")
+}
+
+// TestBuildServerMapEngineWarning: ENGINE_MODE=map on a cluster whose
+// discovery lacks the MAP API → the startup check surfaces end to end as the
+// additive engineWarning field on /api/summary.
+func TestBuildServerMapEngineWarning(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil // discovery: no MAP group/version
+	})
+	t.Setenv("ENGINE_MODE", "map")
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	w := httptest.NewRecorder()
+	rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Contains(t, body["engineWarning"], "does not serve admissionregistration.k8s.io/v1")
+}
+
+// TestBuildServerMapEngineHealthyNoWarning: ENGINE_MODE=map on a MAP-capable
+// cluster (discovery serves the group/version) → no engineWarning key.
+func TestBuildServerMapEngineHealthyNoWarning(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return healthyMAPClient(), nil
+	})
+	t.Setenv("ENGINE_MODE", "map")
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	w := httptest.NewRecorder()
+	rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	_, ok := body["engineWarning"]
+	assert.False(t, ok, "healthy MAP cluster must not carry an engineWarning")
+}
+
+// TestBuildServerWebhookModeSkipsDiscovery: webhook mode never consults
+// discovery — the fake's discovery would fail the check if it ran, so an
+// absent engineWarning key proves the check is map-mode-only.
+func TestBuildServerWebhookModeSkipsDiscovery(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	})
+	t.Setenv("ENGINE_MODE", "webhook")
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	w := httptest.NewRecorder()
+	rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	_, ok := body["engineWarning"]
+	assert.False(t, ok, "webhook mode must not run the MAP discovery check")
 }

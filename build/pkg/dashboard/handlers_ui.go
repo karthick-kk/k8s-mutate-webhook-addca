@@ -845,6 +845,10 @@ type settingsView struct {
 	Engine   string
 	ReadOnly bool
 	Version  string
+	// EngineWarning carries the startup MAP compatibility discovery result
+	// (spec §5.2) from the same snapshot Engine comes from — non-empty renders
+	// the persistent red banner on the Settings page too.
+	EngineWarning string
 
 	BundleConfigured        bool
 	BundleName              string
@@ -861,9 +865,10 @@ type settingsView struct {
 func (s *Server) settingsPageData(ctx context.Context) *settingsView {
 	snap := s.summarySnapshot()
 	v := &settingsView{
-		Engine:   snap.Engine,
-		ReadOnly: s.deps.ReadOnly,
-		Version:  snap.Version,
+		Engine:        snap.Engine,
+		EngineWarning: snap.EngineWarning,
+		ReadOnly:      s.deps.ReadOnly,
+		Version:       snap.Version,
 	}
 	if s.deps.Bundle != nil {
 		if info, err := s.deps.Bundle.Read(ctx); err == nil {

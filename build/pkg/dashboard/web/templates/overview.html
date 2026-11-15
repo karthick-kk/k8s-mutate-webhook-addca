@@ -140,6 +140,15 @@
   <div class="table-empty">No admission decisions recorded yet — waiting for admission traffic.</div>
   {{end}}
 </section>
+{{else if .View.EngineWarning}}
+{{- /* Spec §5.2 compatibility failure: ENGINE_MODE=map on a cluster without
+       the MutatingAdmissionPolicy API — nothing protects pods. Persistent red
+       banner (role=alert): a standing misconfiguration, not a transient
+       status. */}}
+<div class="banner banner-danger" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+  <span>{{.View.EngineWarning}}</span>
+</div>
 {{else}}
 <div class="banner" role="status">
   <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>

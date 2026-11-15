@@ -34,6 +34,13 @@ type Deps struct {
 	// Engine is the admission engine the release runs ("webhook"|"map"),
 	// threaded by main from ENGINE_MODE. Empty → "webhook" (see engineMode).
 	Engine string
+	// EngineWarning is the startup MAP compatibility discovery result (spec
+	// §5.2): non-empty when ENGINE_MODE=map but the cluster does not serve
+	// admissionregistration.k8s.io/v1 MutatingAdmissionPolicy — i.e. NO
+	// trust-bundle injection is active. Empty (the default, incl. out-of-cluster
+	// runs) means healthy. Surfaced on /api/summary and the red banners; only
+	// ever rendered in map mode (see engineWarning).
+	EngineWarning string
 }
 
 // Server is the dashboard API server: a ServeMux plus the in-memory audit

@@ -36,15 +36,24 @@
 {{end}}
 
 {{- /* settings-cards is the page's render model define, separated so the
-       engine != webhook branch (the MAP banner) is exercisable directly in
-       tests — the summary snapshot currently always reports "webhook".
+       engine branches (the MAP banners) are exercisable directly in tests —
+       the engine comes from ENGINE_MODE via the summary snapshot. A non-empty
+       EngineWarning (startup MAP discovery failure, spec §5.2) upgrades the
+       neutral banner to the persistent red compatibility banner.
        Mirrors the overview page's summary-cards define. */}}
 {{define "settings-cards"}}
 {{if ne .Engine "webhook"}}
+{{if .EngineWarning}}
+<div class="banner banner-danger" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+  <span>{{.EngineWarning}}</span>
+</div>
+{{else}}
 <div class="banner" role="status">
   <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
   <span>{{.Engine}} engine — admission is enforced by network policy; webhook stats and events are unavailable</span>
 </div>
+{{end}}
 {{end}}
 
 <div class="stat-grid" role="group" aria-label="Server settings">

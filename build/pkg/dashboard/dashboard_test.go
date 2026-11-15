@@ -1945,8 +1945,8 @@ func TestSettingsBundleNotConfigured(t *testing.T) {
 }
 
 // TestSettingsCardsMAPBanner exercises the engine != webhook branch directly
-// (the summary snapshot currently always reports "webhook"): the MAP banner
-// renders instead of the compatibility note.
+// (the engine comes from ENGINE_MODE via the summary snapshot): the neutral
+// MAP banner renders instead of the compatibility note.
 func TestSettingsCardsMAPBanner(t *testing.T) {
 	tpl, ok := web.Page("settings")
 	require.True(t, ok)
@@ -2020,6 +2020,94 @@ func TestSettingsPageMapEngineLive(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, "map engine — admission is enforced by network policy")
 	assert.NotContains(t, body, "MutatingAdmissionWebhook")
+}
+
+// --- Phase 5 final review: MAP compatibility warning (red banner) ---
+
+// TestSummaryEngineWarningFromDeps: main threads the startup MAP discovery
+// result into Deps.EngineWarning and /api/summary surfaces it as the additive
+// "engineWarning" field — present when set, absent (omitempty) when the
+// cluster is healthy. The warning is map-mode-only: a non-map engine
+// suppresses it (defensive normalize, same rule as engineMode).
+func TestSummaryEngineWarningFromDeps(t *testing.T) {
+	const warn = "ENGINE_MODE=map but this cluster does not serve " +
+		"admissionregistration.k8s.io/v1 MutatingAdmissionPolicy"
+
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map", EngineWarning: warn})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	assert.Equal(t, warn, out["engineWarning"])
+
+	// Healthy map mode: empty warning → key absent from the payload.
+	srv = New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	out = map[string]any{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	_, ok := out["engineWarning"]
+	assert.False(t, ok, "engineWarning must be absent when healthy (omitempty)")
+
+	// Defensive: a warning without a map engine must never surface.
+	srv = New(Deps{Stats: stats.NewEngine(10), Engine: "banana", EngineWarning: warn})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	out = map[string]any{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	_, ok = out["engineWarning"]
+	assert.False(t, ok, "engineWarning must be suppressed when engine is not map")
+}
+
+// TestSummaryFragmentRedBanner: map mode + EngineWarning renders the persistent
+// red compatibility banner (spec §5.2) instead of the neutral info banner —
+// exercised template-direct like TestSummaryFragmentEngineBanner.
+func TestSummaryFragmentRedBanner(t *testing.T) {
+	tpl, ok := web.Page("overview")
+	require.True(t, ok, "overview template set must exist")
+	const warn = "ENGINE_MODE=map but this cluster does not serve admissionregistration.k8s.io/v1"
+	data := &summaryFragmentData{View: summaryView{Engine: "MAP", EngineWarning: warn, Version: "dev"}}
+	var buf bytes.Buffer
+	require.NoError(t, tpl.ExecuteTemplate(&buf, "summary-cards", data))
+	body := buf.String()
+
+	assert.Contains(t, body, `class="banner banner-danger"`, "warning renders the danger banner")
+	assert.Contains(t, body, `role="alert"`, "the misconfiguration is announced assertively")
+	assert.Contains(t, body, warn)
+	assert.NotContains(t, body, "engine — admission stats unavailable", "neutral banner replaced")
+	assert.NotContains(t, body, "Webhook health")
+}
+
+// TestSummaryFragmentMapBannerHealthyKeepsNeutral: map mode with an EMPTY
+// warning keeps the neutral info banner (the red branch must not fire on
+// healthy clusters).
+func TestSummaryFragmentMapBannerHealthyKeepsNeutral(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/fragments/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "map engine — admission stats unavailable")
+	assert.Contains(t, body, `role="status"`)
+	assert.NotContains(t, body, `banner-danger`)
+}
+
+// TestSettingsPageRedBannerLive: the Settings page surfaces the compatibility
+// warning the same way the overview does — red banner, persistent.
+func TestSettingsPageRedBannerLive(t *testing.T) {
+	const warn = "ENGINE_MODE=map but this cluster does not serve admissionregistration.k8s.io/v1"
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map", EngineWarning: warn})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?page=settings", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `class="banner banner-danger"`)
+	assert.Contains(t, body, `role="alert"`)
+	assert.Contains(t, body, warn)
+	assert.NotContains(t, body, "admission is enforced by network policy", "neutral map banner replaced")
 }
 
 // TestLayoutEngineBadgeFollowsMode: the shell header's engine badge reports

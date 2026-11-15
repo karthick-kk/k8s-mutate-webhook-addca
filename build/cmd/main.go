@@ -303,15 +303,24 @@ func buildServer(opts buildServerOpts) *runtime {
 		// the active admission engine on /api/summary, the header badge and
 		// the mode banners. The admission listener itself is unaffected.
 		engineMode := normalizeEngineMode(envDefault("ENGINE_MODE", "webhook"))
+		// Startup discovery check (spec §5.2): map mode on a cluster that does
+		// not serve the MutatingAdmissionPolicy API protects nothing — the
+		// returned warning lights the persistent red banner instead of the
+		// neutral map banner. Webhook mode never consults discovery.
+		engineWarning := ""
+		if engineMode == "map" {
+			engineWarning = mapDiscoveryWarning(client)
+		}
 		ds := dashboard.New(dashboard.Deps{
-			Stats:     rt.stats,
-			Resolver:  informer,
-			Inventory: rt.inventory,
-			Bundle:    bundleReader,
-			Client:    client,
-			ReadOnly:  opts.DashboardReadOnly,
-			Registry:  rt.registry,
-			Engine:    engineMode,
+			Stats:         rt.stats,
+			Resolver:      informer,
+			Inventory:     rt.inventory,
+			Bundle:        bundleReader,
+			Client:        client,
+			ReadOnly:      opts.DashboardReadOnly,
+			Registry:      rt.registry,
+			Engine:        engineMode,
+			EngineWarning: engineWarning,
 		})
 		rt.dashboard = &http.Server{
 			Addr:    ":" + port,
@@ -381,6 +390,36 @@ func normalizeEngineMode(raw string) string {
 		log.Printf("warning: invalid ENGINE_MODE %q, using \"webhook\"", raw)
 		return "webhook"
 	}
+}
+
+// mapAPIGroupVersion is the group/version the GA MutatingAdmissionPolicy API
+// serves under (k8s >= 1.36) — what the startup discovery check probes.
+const mapAPIGroupVersion = "admissionregistration.k8s.io/v1"
+
+// engineWarningMessage is the compatibility warning for ENGINE_MODE=map on a
+// cluster that does not serve the MAP API: nothing protects pods in this
+// state, so the dashboard shows it as the persistent red banner (spec §5.2)
+// and it is logged at startup. Empty EngineWarning (healthy) never carries it.
+const engineWarningMessage = "ENGINE_MODE=map but this cluster does not serve " +
+	"admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (k8s < 1.36): " +
+	"NO trust-bundle injection is active. Switch to engine.mode=webhook."
+
+// mapDiscoveryWarning probes the cluster's discovery for the MAP API
+// group/version once at startup (spec §5.2): an error means the cluster is too
+// old for MutatingAdmissionPolicy, so with ENGINE_MODE=map NO trust-bundle
+// injection is active — the returned warning drives the dashboard's persistent
+// red banner and /api/summary's engineWarning field. Empty string = healthy.
+// A nil client (out-of-cluster runs) is healthy by definition: no cluster, no
+// map expectation.
+func mapDiscoveryWarning(client kubernetes.Interface) string {
+	if client == nil {
+		return ""
+	}
+	if _, err := client.Discovery().ServerResourcesForGroupVersion(mapAPIGroupVersion); err != nil {
+		log.Printf("ERROR: %s", engineWarningMessage)
+		return engineWarningMessage
+	}
+	return ""
 }
 
 func main() {
