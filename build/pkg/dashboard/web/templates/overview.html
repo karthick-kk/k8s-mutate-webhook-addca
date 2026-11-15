@@ -1,0 +1,146 @@
+{{define "content"}}
+{{template "summary-fragment" .Summary}}
+
+<div class="overview-meta">
+  <span class="stat-label" id="bundle-label">Trust bundle</span>
+  <span class="skeleton chip-skeleton" id="bundle-chip" aria-busy="true" aria-label="Loading trust bundle status"></span>
+</div>
+
+<section class="panel" aria-labelledby="spark-title">
+  <div class="panel-toolbar">
+    <h2 id="spark-title" class="panel-title">Workloads protected</h2>
+    <span class="stat-delta">last 60 seconds · sampled every 5 s</span>
+  </div>
+  <div class="spark-body">
+    <div id="sparkline" class="sparkline">
+      <div class="spark-placeholder" id="spark-placeholder">Collecting samples…</div>
+    </div>
+    <table id="spark-data" class="visually-hidden">
+      <caption>Workloads protected over the last 60 seconds, sampled every 5 seconds</caption>
+      <thead><tr><th scope="col">Time</th><th scope="col">Workloads protected</th></tr></thead>
+      <tbody id="spark-data-rows"></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="feed-title">
+  <div class="panel-toolbar">
+    <h2 id="feed-title" class="panel-title">Live events</h2>
+    <span id="feed-status" class="chip chip-neutral" role="status">connecting…</span>
+  </div>
+  <ol id="event-feed" class="event-feed" aria-live="polite" aria-label="Recent admission events"
+      hx-ext="sse" sse-connect="/api/events">
+    <li class="feed-row feed-empty">Waiting for admission events…</li>
+    <li class="feed-sink" hx-trigger="sse:admission" aria-hidden="true"></li>
+  </ol>
+</section>
+
+<script src="/static/js/overview.js" defer></script>
+{{end}}
+
+{{define "summary-fragment"}}
+<div id="summary-region" hx-get="/ui/fragments/summary" hx-trigger="every 5s" hx-target="this"
+     hx-swap="innerHTML">
+  {{template "summary-cards" .}}
+</div>
+{{end}}
+
+{{define "summary-cards"}}
+<div class="stat-grid" role="group" aria-label="Cluster summary">
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-cube"></use></svg>
+      <span class="stat-label">Namespaces enabled</span>
+    </div>
+    <div class="stat-value num" data-stat="namespaces-enabled">{{.View.NamespacesEnabled}}</div>
+    <div class="stat-delta num">of {{.View.NamespacesTotal}}</div>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-check"></use></svg>
+      <span class="stat-label">Workloads protected</span>
+    </div>
+    <div class="stat-value num" data-stat="workloads-protected">{{.View.WorkloadsProtected}}</div>
+    <div class="stat-delta num">{{.View.WorkloadsMissing}} missing · {{.View.WorkloadsExcluded}} excluded</div>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pods"></use></svg>
+      <span class="stat-label">Pods protected</span>
+    </div>
+    <div class="stat-value num" data-stat="pods-protected">{{.View.PodsProtected}}</div>
+    <div class="stat-delta num">of {{.View.PodsTotal}} pods</div>
+  </article>
+
+  <article class="stat-card{{if gt .View.PodsDrift 0}} stat-danger{{end}}">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+      <span class="stat-label">Pods in drift</span>
+    </div>
+    <div class="stat-value num" data-stat="pods-drift"><a href="/?page=workloads&amp;status=Missing">{{.View.PodsDrift}}</a></div>
+    <div class="stat-delta">running without the trusted CA volume</div>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-block"></use></svg>
+      <span class="stat-label">Excluded workloads</span>
+    </div>
+    <div class="stat-value num" data-stat="workloads-excluded">{{.View.WorkloadsExcluded}}</div>
+    <div class="stat-delta">matched by namespace exclusions</div>
+  </article>
+
+  <article class="stat-card">
+    <div class="stat-head">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pulse"></use></svg>
+      <span class="stat-label">Injections (24 h)</span>
+    </div>
+    <div class="stat-value num" data-stat="injections-24h">{{.View.InjectionsLast24h}}</div>
+    <div class="stat-delta">injected admissions in the last 24 hours</div>
+  </article>
+</div>
+
+{{if eq .View.Engine "webhook"}}
+<section class="panel" aria-labelledby="health-title">
+  <div class="panel-toolbar">
+    <h2 id="health-title" class="panel-title">Webhook health</h2>
+    {{if gt .Health.Errors 0}}
+    <span class="chip chip-danger">{{.Health.Errors}} errors</span>
+    {{else}}
+    <span class="chip chip-success">no errors</span>
+    {{end}}
+  </div>
+  <div class="health-metrics">
+    <div class="health-metric">
+      <span class="stat-label">Decisions</span>
+      <span class="num">{{.Health.Total}}</span>
+    </div>
+    <div class="health-metric">
+      <span class="stat-label">Injected</span>
+      <span class="num">{{.Health.Injected}}</span>
+    </div>
+  </div>
+  {{if .Health.Rows}}
+  <div class="table-wrap">
+    <table class="table" aria-label="Admission decisions by kind">
+      <thead><tr><th scope="col">Kind</th><th scope="col">Decision</th><th scope="col" class="num">Count</th></tr></thead>
+      <tbody>
+        {{range .Health.Rows}}
+        <tr><td>{{.Kind}}</td><td><span class="chip {{.ChipClass}}">{{.Decision}}</span></td><td class="num">{{.Count}}</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="table-empty">No admission decisions recorded yet — waiting for admission traffic.</div>
+  {{end}}
+</section>
+{{else}}
+<div class="banner" role="status">
+  <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+  <span>{{.View.Engine}} engine — admission stats unavailable</span>
+</div>
+{{end}}
+{{end}}

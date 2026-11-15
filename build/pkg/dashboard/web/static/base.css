@@ -82,6 +82,19 @@ pre {
   font-family: var(--font-mono);
 }
 
+/* Screen-reader-only content (chart data-table fallbacks). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ---------- Focus & skip link ---------- */
 
 :focus-visible {
@@ -464,9 +477,29 @@ body {
   line-height: var(--leading-tight);
 }
 
+.stat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .stat-delta {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
+}
+
+/* Drift > 0 wears the reserved missing semantic on the number only
+   (DESIGN.md usage rules: red = missing). */
+.stat-danger .stat-value {
+  color: var(--color-danger);
+}
+
+.stat-danger .stat-value a {
+  color: inherit;
+}
+
+.stat-danger .stat-value a:hover {
+  color: inherit;
 }
 
 /* Skeleton loading state; shimmer disabled under reduced motion. */
@@ -566,6 +599,118 @@ body {
   color: var(--color-on-primary);
   background: var(--color-primary);
   border-color: var(--color-primary);
+}
+
+/* ---------- Overview page (task 3): banner, meta row, sparkline, feed ---------- */
+
+/* Engine banner (MAP mode): informational notice — primary info pair, not a
+   reserved semantic color. */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-soft);
+  color: var(--color-info-text);
+}
+
+.banner .icon {
+  color: inherit;
+}
+
+.overview-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Skeleton placeholder shaped like the bundle chip it stands in for. */
+.chip-skeleton {
+  display: inline-block;
+  width: 18ch;
+  height: 1.9em;
+}
+
+/* Sparkline: fixed height so the placeholder → chart swap never shifts
+   layout (guardrail 11). */
+.spark-body {
+  padding: var(--space-2) var(--space-3);
+}
+
+.sparkline {
+  height: var(--spark-h);
+}
+
+.spark-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--spark-h);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.health-metrics {
+  display: flex;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-3);
+}
+
+.health-metric {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* Mini event feed: newest-top rows of fixed height; the list reserves room
+   for the full 10-row window so arrivals and trims never shift layout
+   (guardrail 11). */
+.event-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-height: calc(var(--table-row-dense-h) * 10);
+  overflow: hidden;
+}
+
+.feed-row {
+  display: grid;
+  grid-template-columns: 9ch minmax(0, 1.2fr) minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--table-row-dense-h);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+.feed-time,
+.feed-dur {
+  color: var(--color-text-muted);
+}
+
+.feed-what,
+.feed-ns {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-empty {
+  display: flex;
+  align-items: center;
+  height: var(--table-row-dense-h);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+/* SSE trigger sink: processes frames, renders nothing. */
+.feed-sink {
+  display: none;
 }
 
 /* ---------- Filter bar ---------- */

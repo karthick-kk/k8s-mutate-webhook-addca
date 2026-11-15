@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/bundle"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard/web"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/stats"
@@ -702,4 +704,143 @@ func TestIndexShellWithoutDeps(t *testing.T) {
 	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, 7, strings.Count(w.Body.String(), `class="nav-item`))
+}
+
+// --- Task 3: overview page + summary fragment ---
+
+// overviewEnv seeds one enabled namespace "prod" with a protected Deployment,
+// a missing Job, and two recorded admission decisions (one injected, one
+// error) — the full overview data set for fragment/page render tests.
+func overviewEnv(t *testing.T) *testEnv {
+	t.Helper()
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}},
+		},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "sync", Namespace: "prod"},
+			Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+	)
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Namespace: "prod", Decision: "injected"})
+	e.srv.deps.Stats.Record(stats.Event{Kind: "Pod", Namespace: "prod", Decision: "error"})
+	return e
+}
+
+// TestSummaryFragmentRenders covers GET /ui/fragments/summary (task brief
+// step 1): the stat-cards row + webhook health card partial, server-computed
+// from the same deps as /api/summary. The response is exactly the content
+// swapped into #summary-region — the hx-get/hx-trigger poll wiring lives on
+// the region div the page renders (asserted in TestOverviewPageRenders) — so
+// swapped content never nests a duplicate polling element.
+func TestSummaryFragmentRenders(t *testing.T) {
+	e := overviewEnv(t)
+	w := e.getRaw(t, "/ui/fragments/summary")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Swapped content only: no region wrapper (would duplicate the ID + poller).
+	assert.NotContains(t, body, `id="summary-region"`)
+	assert.NotContains(t, body, `hx-get=`)
+
+	// Six stat cards with server-computed values (1 enabled namespace, 1
+	// protected workload, 1 missing, drift 0 → plain number).
+	assert.Contains(t, body, `data-stat="namespaces-enabled">1</div>`)
+	assert.Contains(t, body, `data-stat="workloads-protected">1</div>`)
+	assert.Contains(t, body, `data-stat="pods-drift"><a href="/?page=workloads&amp;status=Missing">0</a></div>`)
+	for _, label := range []string{
+		"Namespaces enabled", "Workloads protected", "Pods protected",
+		"Pods in drift", "Excluded workloads", "Injections (24 h)",
+	} {
+		assert.Contains(t, body, label, "stat card %q missing", label)
+	}
+
+	// Webhook health card: totals, one row per Kind/decision counter with its
+	// reserved semantic chip, and the error chip (1 recorded error).
+	assert.Contains(t, body, "Webhook health")
+	assert.Equal(t, 2, strings.Count(body, `<td>Pod</td>`), "one row per Pod/decision counter")
+	assert.Contains(t, body, `<span class="chip chip-danger">error</span>`)
+	assert.Contains(t, body, `<span class="chip chip-success">injected</span>`)
+	assert.Contains(t, body, `<span class="chip chip-danger">1 errors</span>`)
+
+	// No engine banner while the engine is webhook.
+	assert.NotContains(t, body, "engine — admission stats unavailable")
+}
+
+// The fragment must render on a cold start too (nil inventory/resolver): the
+// snapshot degrades to zero values instead of panicking (fail-open read rule).
+func TestSummaryFragmentWithoutDeps(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/fragments/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Namespaces enabled")
+	assert.Contains(t, w.Body.String(), "No admission decisions recorded yet")
+}
+
+// TestSummaryFragmentEngineBanner covers the defensive MAP path (task brief:
+// engine != webhook → banner, no health card). The backend currently always
+// sends engine=webhook, so the template is exercised directly with a MAP
+// snapshot.
+func TestSummaryFragmentEngineBanner(t *testing.T) {
+	tpl, ok := web.Page("overview")
+	require.True(t, ok, "overview template set must exist")
+	data := &summaryFragmentData{View: summaryView{Engine: "MAP", Version: "dev"}}
+	var buf bytes.Buffer
+	require.NoError(t, tpl.ExecuteTemplate(&buf, "summary-cards", data))
+	body := buf.String()
+
+	assert.Contains(t, body, "MAP engine — admission stats unavailable")
+	assert.Contains(t, body, `role="status"`, "banner is announced as a status region")
+	assert.NotContains(t, body, "Webhook health")
+	// Stat cards still render in MAP mode.
+	assert.Contains(t, body, "Namespaces enabled")
+}
+
+// TestOverviewPageRenders covers GET /?page=overview (task brief step 2-3):
+// the page inlines the cards region server-side, wires the sparkline region
+// with its screen-reader data table, the bundle chip skeleton, the live mini
+// feed (SSE ext, aria-live) and the page script. Other pages keep the
+// placeholder until their tasks land.
+func TestOverviewPageRenders(t *testing.T) {
+	e := overviewEnv(t)
+	w := e.getRaw(t, "/?page=overview")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// Cards region inlined with real data at first paint (no skeleton flash).
+	assert.Contains(t, body, `id="summary-region"`)
+	assert.Contains(t, body, `hx-get="/ui/fragments/summary"`)
+	assert.Contains(t, body, `hx-trigger="every 5s"`)
+	assert.Contains(t, body, `data-stat="workloads-protected">1</div>`)
+
+	// Sparkline: fixed-height region, sr-only data-table fallback, page script.
+	assert.Contains(t, body, `id="sparkline"`)
+	assert.Contains(t, body, `id="spark-data"`)
+	assert.Contains(t, body, `<script src="/static/js/overview.js" defer></script>`)
+
+	// Bundle chip: skeleton placeholder until the client fetch resolves.
+	assert.Contains(t, body, `id="bundle-chip"`)
+	assert.Contains(t, body, "Trust bundle")
+
+	// Mini live feed: SSE connection on the pinned events endpoint, polite
+	// live region, and the sse:admission trigger sink for the JS renderer.
+	assert.Contains(t, body, `sse-connect="/api/events"`)
+	assert.Contains(t, body, `aria-live="polite"`)
+	assert.Contains(t, body, `hx-trigger="sse:admission"`)
+	assert.Contains(t, body, `id="feed-status"`)
+
+	// Drift card links to the Workloads page filtered by status=Missing.
+	assert.Contains(t, body, `href="/?page=workloads&amp;status=Missing"`)
+
+	// The placeholder content is replaced by the real overview page.
+	assert.NotContains(t, body, "UI pages arrive in later tasks.")
+
+	// Pages without a template file yet still serve the placeholder (the
+	// per-page template sets must not break them).
+	w = e.getRaw(t, "/?page=namespaces")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "UI pages arrive in later tasks.")
 }

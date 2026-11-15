@@ -14,37 +14,83 @@ import (
 // injectionsLast24h: the most recent 1000 events (a floor once the ring wraps).
 const injectionScanWindow = 1000
 
-// handleSummary renders the overview payload (spec §11). Every input is an
-// in-process snapshot, so cluster-data problems degrade to zero values
-// (fail-open) rather than 500s — the UI keeps rendering.
-func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
-	workloads := s.deps.Inventory.Workloads()
-	counts := map[inventory.Status]int{}
-	for _, wl := range workloads {
-		counts[wl.Status]++
+// summaryView is the overview snapshot behind /api/summary and the overview
+// page's summary fragment (task 3). Field names mirror the JSON payload; the
+// shape of /api/summary itself is pinned (spec §11) and stays untouched.
+type summaryView struct {
+	NamespacesEnabled  int
+	NamespacesTotal    int
+	WorkloadsProtected int
+	WorkloadsMissing   int
+	WorkloadsExcluded  int
+	PodsProtected      int
+	PodsTotal          int
+	PodsDrift          int
+	InjectionsLast24h  int
+	DecisionCounters   map[string]uint64
+	Engine             string
+	Version            string
+}
+
+// summarySnapshot computes the overview snapshot in one pass from the same
+// in-process deps as /api/summary. Every input is an in-process snapshot, so
+// cluster-data problems degrade to zero values (fail-open) rather than 500s —
+// the UI keeps rendering. Nil collaborators (cold start, main not wired yet)
+// degrade the same way instead of panicking.
+func (s *Server) summarySnapshot() summaryView {
+	v := summaryView{
+		Engine:           "webhook",
+		Version:          Version,
+		DecisionCounters: map[string]uint64{},
 	}
-	protected, totalPods, drift := s.deps.Inventory.PodsSummary(true)
-	entries := s.deps.Resolver.ListNamespaces()
-	enabled := 0
-	for _, e := range entries {
-		if e.Settings.Enabled {
-			enabled++
+	if s.deps.Stats != nil {
+		v.DecisionCounters = s.deps.Stats.Counters()
+		v.InjectionsLast24h = s.injectionsLast24h()
+	}
+	if s.deps.Inventory != nil {
+		counts := map[inventory.Status]int{}
+		for _, wl := range s.deps.Inventory.Workloads() {
+			counts[wl.Status]++
 		}
+		protected, totalPods, drift := s.deps.Inventory.PodsSummary(true)
+		v.WorkloadsProtected = counts[inventory.StatusProtected]
+		v.WorkloadsMissing = counts[inventory.StatusMissing]
+		v.WorkloadsExcluded = counts[inventory.StatusExcluded]
+		v.PodsProtected = protected
+		v.PodsTotal = totalPods
+		v.PodsDrift = len(drift)
 	}
+	if s.deps.Resolver != nil {
+		entries := s.deps.Resolver.ListNamespaces()
+		enabled := 0
+		for _, e := range entries {
+			if e.Settings.Enabled {
+				enabled++
+			}
+		}
+		v.NamespacesEnabled = enabled
+		v.NamespacesTotal = len(entries)
+	}
+	return v
+}
+
+// handleSummary renders the overview payload (spec §11).
+func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
+	v := s.summarySnapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"namespacesEnabled": enabled,
-		"namespacesTotal":   len(entries),
+		"namespacesEnabled": v.NamespacesEnabled,
+		"namespacesTotal":   v.NamespacesTotal,
 		"workloads": map[string]int{
-			"protected": counts[inventory.StatusProtected],
-			"missing":   counts[inventory.StatusMissing],
-			"excluded":  counts[inventory.StatusExcluded],
+			"protected": v.WorkloadsProtected,
+			"missing":   v.WorkloadsMissing,
+			"excluded":  v.WorkloadsExcluded,
 		},
-		"pods":              map[string]int{"protected": protected, "total": totalPods, "drift": len(drift)},
-		"injectionsLast24h": s.injectionsLast24h(),
-		"decisionCounters":  s.deps.Stats.Counters(),
-		"engine":            "webhook",
+		"pods":              map[string]int{"protected": v.PodsProtected, "total": v.PodsTotal, "drift": v.PodsDrift},
+		"injectionsLast24h": v.InjectionsLast24h,
+		"decisionCounters":  v.DecisionCounters,
+		"engine":            v.Engine,
 		"readOnly":          s.deps.ReadOnly,
-		"version":           Version,
+		"version":           v.Version,
 	})
 }
 

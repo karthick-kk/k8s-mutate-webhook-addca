@@ -9,6 +9,8 @@ import (
 	"embed"
 	"html/template"
 	"io/fs"
+	"path"
+	"strings"
 )
 
 //go:embed templates
@@ -17,10 +19,42 @@ var templatesFS embed.FS
 //go:embed static
 var staticFS embed.FS
 
-// Templates parses the embedded UI templates once at package init.
+// pageSets holds one parsed template set per page: layout.html plus that
+// page's templates (its "content" define and any fragment defines). Sets are
+// isolated because {{define}} names must be unique within a set — every page
+// defines its own "content", so each page parses as layout + its own file.
 // template.Must: a malformed template is a programming error and must fail
 // fast (tests panic on load, the binary never starts with a broken UI).
-var Templates = template.Must(template.ParseFS(templatesFS, "templates/*.html"))
+var pageSets map[string]*template.Template
+
+func init() {
+	pageSets = make(map[string]*template.Template)
+	entries, err := fs.Glob(templatesFS, "templates/*.html")
+	if err != nil {
+		// Unreachable: //go:embed templates guarantees the "templates" subtree.
+		panic("web: embedded templates glob failed: " + err.Error())
+	}
+	for _, entry := range entries {
+		name := strings.TrimSuffix(path.Base(entry), ".html")
+		if name == "layout" {
+			continue // layout is parsed as part of every page set, never alone
+		}
+		pageSets[name] = template.Must(template.ParseFS(templatesFS, "templates/layout.html", entry))
+	}
+}
+
+// Page returns the parsed template set for a page name (layout.html plus that
+// page's content define; render with ExecuteTemplate(w, "layout.html", data)).
+// Pages without their own template file yet fall back to the index placeholder
+// set, so the shell keeps serving "pages arrive in later tasks" until a task
+// adds the file.
+func Page(name string) (*template.Template, bool) {
+	if t, ok := pageSets[name]; ok {
+		return t, true
+	}
+	t, ok := pageSets["index"]
+	return t, ok
+}
 
 // Static returns the embedded asset tree served under /static/ (vendored
 // htmx/SSE/uPlot, tokens.css, base.css, icon sprite — versions in

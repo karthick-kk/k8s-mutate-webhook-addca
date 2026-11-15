@@ -67,6 +67,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7: SSE stream
 	s.mux.HandleFunc("/api/audit", s.handleAudit)
 	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 until registry wired in Task 8
+	// UI fragments (task 3): reads, polled by the overview page every 5s.
+	s.mux.HandleFunc("/ui/fragments/summary", s.handleSummaryFragment)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
 	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
 }
@@ -95,19 +97,23 @@ type navItem struct {
 	Active bool
 }
 
-// pageData feeds layout.html and the content templates.
+// pageData feeds layout.html and the content templates. Summary carries the
+// overview fragment model for page=overview (other pages leave it nil — their
+// template sets never reference it).
 type pageData struct {
 	Title   string
 	Page    string
 	Engine  string
 	Version string
 	Nav     []navItem
+	Summary *summaryFragmentData
 }
 
 // handleIndex serves the Portainer-style shell (spec §10.1): sidebar nav with
 // active highlight, header with page title + theme toggle, content column.
 // ?page=<name> selects the page (Overview default); unknown names and
-// non-root paths are 404s. Pages themselves arrive in tasks 3-6.
+// non-root paths are 404s. Each page renders from its own template set
+// (web.Page); pages without a file yet fall back to the index placeholder.
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
@@ -131,8 +137,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if data.Page == "overview" {
+		data.Summary = s.summaryFragmentData()
+	}
+	tpl, ok := web.Page(data.Page)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = web.Templates.ExecuteTemplate(w, "layout.html", data)
+	_ = tpl.ExecuteTemplate(w, "layout.html", data)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

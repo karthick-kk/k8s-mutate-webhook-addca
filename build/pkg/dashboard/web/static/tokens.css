@@ -106,6 +106,7 @@
   --stat-card-min: 180px;
   --toggle-w: 36px;
   --toggle-h: 20px;
+  --spark-h: 96px; /* overview sparkline (fixed height: no swap layout shift) */
 
   /* Radii */
   --radius-sm: 3px;
