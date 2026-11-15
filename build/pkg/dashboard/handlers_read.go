@@ -35,14 +35,18 @@ type summaryView struct {
 
 // engineMode reports the admission engine this release runs: Deps.Engine as
 // threaded by main from ENGINE_MODE, defaulting to "webhook" when unset (cold
-// start, tests that never wire it). The UI branches on != webhook, so every
-// consumer — /api/summary, the summary fragment, the Settings page and the
-// shell header badge — must resolve through this one helper.
+// start, tests that never wire it) and defensively normalizing unknown values
+// to "webhook" — main already validates ENGINE_MODE, but a library consumer
+// constructing Deps directly must not be able to re-create the split-brain of
+// MAP banners for an engine that is not actually map. The UI branches on
+// != webhook, so every consumer — /api/summary, the summary fragment, the
+// Settings page and the shell header badge — must resolve through this one
+// helper.
 func (s *Server) engineMode() string {
-	if s.deps.Engine == "" {
-		return "webhook"
+	if s.deps.Engine == "map" {
+		return "map"
 	}
-	return s.deps.Engine
+	return "webhook"
 }
 
 // summarySnapshot computes the overview snapshot in one pass from the same

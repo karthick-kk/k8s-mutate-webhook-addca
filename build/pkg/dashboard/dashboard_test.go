@@ -1984,6 +1984,16 @@ func TestSummaryEngineFromDeps(t *testing.T) {
 	out = map[string]any{}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
 	assert.Equal(t, "webhook", out["engine"])
+
+	// Defensive normalize: an unknown dep value must not light the MAP
+	// banners (only "map" does; everything else resolves to webhook).
+	srv = New(Deps{Stats: stats.NewEngine(10), Engine: "banana"})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	out = map[string]any{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	assert.Equal(t, "webhook", out["engine"])
 }
 
 // TestSummaryFragmentMapBannerLive: with Deps.Engine=map the polled overview
