@@ -51,3 +51,14 @@ targetNamespaces:
 commonLabels:
   environment: production
   managed-by: platform-team
+
+# Expose the dashboard via Ingress (mutually exclusive with contour).
+# Replace the host and TLS secret with your production values.
+# dashboard:
+#   ingress:
+#     enabled: true
+#     className: nginx
+#     host: kubetrust.example.com
+#     tls:
+#       enabled: true
+#       secretName: kubetrust-ui-tls

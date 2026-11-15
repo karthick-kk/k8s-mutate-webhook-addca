@@ -37,3 +37,11 @@ targetNamespaces:
 
 commonLabels:
   environment: development
+
+# Expose the dashboard via Contour HTTPProxy (mutually exclusive with ingress).
+# dashboard:
+#   contour:
+#     enabled: true
+#     fqdn: kubetrust.dev.example.com
+#     tls:
+#       secretName: kubetrust-ui-tls

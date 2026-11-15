@@ -68,6 +68,24 @@ dashboard:
   service:
     port: 80
 
+  ## Expose the dashboard via a standard Kubernetes Ingress.
+  ## Mutually exclusive with dashboard.contour — enabling both fails the render.
+  ingress:
+    enabled: false
+    className: nginx
+    host: kubetrust.example.com
+    tls:
+      enabled: true
+      secretName: kubetrust-ui-tls
+
+  ## Expose the dashboard via a Contour HTTPProxy.
+  ## Mutually exclusive with dashboard.ingress — enabling both fails the render.
+  contour:
+    enabled: false
+    fqdn: kubetrust.example.com
+    tls:
+      secretName: kubetrust-ui-tls
+
 ## Custom CA certificates to inject into pods
 ## This creates a Secret that will be used by trust-manager's Bundle CRD
 ## The Bundle CRD combines your custom CA with system CAs into a trust bundle ConfigMap

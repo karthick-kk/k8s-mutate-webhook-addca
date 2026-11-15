@@ -1,0 +1,31 @@
+{{- if and .Values.dashboard.ingress.enabled .Values.dashboard.contour.enabled }}
+{{- fail "dashboard.ingress and dashboard.contour are mutually exclusive — enable one" }}
+{{- end }}
+{{- if .Values.dashboard.contour.enabled }}
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: {{ include "kubetrust.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubetrust.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  virtualhost:
+    fqdn: {{ .Values.dashboard.contour.fqdn | quote }}
+    {{- if .Values.dashboard.contour.tls.secretName }}
+    tls:
+      secretName: {{ .Values.dashboard.contour.tls.secretName }}
+    {{- end }}
+  routes:
+    - conditions:
+        - prefix: /
+      services:
+        - name: {{ include "kubetrust.webhookServiceName" . }}
+          port:
+            name: dashboard
+      permitInsecure: false
+{{- end }}
