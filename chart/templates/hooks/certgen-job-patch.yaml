@@ -1,4 +1,11 @@
-{{- if and .Values.certGenerator.enabled (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM) }}
+{{- /* Only the certgen path renders the patch JOB (auto-generated webhook TLS).
+       The ClusterRole/Binding below grant webhook-configuration patching, which
+       BOTH webhook patch hooks need — the certgen patch job and the
+       trust-manager webhook patch job (trust-manager-certgen-job-patch.yaml,
+       which patches the trust-manager webhook) — so they render whenever
+       either patch job renders, not just with certGenerator.enabled. */}}
+{{- $certgenPatch := and .Values.certGenerator.enabled (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM) }}
+{{- if $certgenPatch }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -49,6 +56,8 @@ spec:
           limits:
             cpu: 100m
             memory: 64Mi
+{{- end }}
+{{- if or $certgenPatch .Values.trustManager.enabled }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

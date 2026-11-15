@@ -1,4 +1,8 @@
-{{- if and .Values.certGenerator.enabled .Values.certGenerator.rbac.create (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM) }}
+{{- /* Secrets RBAC for the shared hook ServiceAccount, needed by BOTH job
+       sets: the certgen jobs (create/patch the webhook TLS secret) and the
+       trust-manager hook jobs (create/patch the trust-manager-tls secret).
+       Renders whenever either job set renders, still honoring rbac.create. */}}
+{{- if and .Values.certGenerator.rbac.create (or (and .Values.certGenerator.enabled (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM)) .Values.trustManager.enabled) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

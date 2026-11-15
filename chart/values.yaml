@@ -69,7 +69,10 @@ dashboard:
     port: 80
 
   ## Expose the dashboard via a standard Kubernetes Ingress.
-  ## Mutually exclusive with dashboard.contour — enabling both fails the render.
+  ## Requires dashboard.enabled=true — with it false nothing is rendered here
+  ## (no dangling backend), even when enabled=true below.
+  ## Mutually exclusive with dashboard.contour — enabling both fails the render
+  ## regardless of dashboard.enabled.
   ingress:
     enabled: false
     className: nginx
@@ -79,7 +82,9 @@ dashboard:
       secretName: kubetrust-ui-tls
 
   ## Expose the dashboard via a Contour HTTPProxy.
-  ## Mutually exclusive with dashboard.ingress — enabling both fails the render.
+  ## Requires dashboard.enabled=true — with it false nothing is rendered here.
+  ## Mutually exclusive with dashboard.ingress — enabling both fails the render
+  ## regardless of dashboard.enabled.
   contour:
     enabled: false
     fqdn: kubetrust.example.com
@@ -87,26 +92,30 @@ dashboard:
       secretName: kubetrust-ui-tls
 
 ## Custom CA certificates to inject into pods
-## This creates a Secret that will be used by trust-manager's Bundle CRD
-## The Bundle CRD combines your custom CA with system CAs into a trust bundle ConfigMap
-## The webhook then mounts this trust bundle ConfigMap into pods
+## trust-manager's Bundle CRD combines your custom CA with system CAs into a
+## unified trust bundle ConfigMap, which the webhook then mounts into pods.
 customCA:
   ## Option 1: Provide CA certificate content directly
-  ## Paste your CA certificate PEM content here
+  ## Written to the chart-managed `custom-ca-certificates` ConfigMap (created
+  ## in the release namespace) and referenced as a Bundle source.
   pem: ""
   # pem: |
   #   -----BEGIN CERTIFICATE-----
   #   MIIDXTCCAkWgAwIBAgIJAKL0UG+mRkmLMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV
   #   ...
   #   -----END CERTIFICATE-----
-  
-  ## Option 2: Use existing secret containing CA certificate
-  ## If set, the above 'pem' field will be ignored
+
+  ## Option 2: Reference an EXISTING ConfigMap that already contains the CA.
+  ## Mutually exclusive with `pem` — setting both fails the render. The object
+  ## is used as the Bundle source directly and must already exist in the trust
+  ## namespace (trust-manager.app.trust.namespace, by default the release
+  ## namespace); the chart neither creates nor copies it.
   existingSecret: ""
   existingSecretKey: "ca.crt"
 
-  ## Kind of existingSecret: "ConfigMap" (synced into the bundle) or "Secret"
-  ## (mounted by workloads directly — NOT bundle-eligible, so no Bundle source).
+  ## Kind of the object named by existingSecret. Only "ConfigMap" is
+  ## supported — trust-manager bundle sources accept only ConfigMaps. Any
+  ## other kind (e.g. "Secret") fails the render.
   existingSecretKind: "ConfigMap"
 
 ## Certificate generation job (Helm hook)
@@ -119,14 +128,32 @@ certGenerator:
     pullPolicy: IfNotPresent
   
   ## Service account for certificate generation
+  ## Shared with the trust-manager hook jobs: it renders whenever either the
+  ## certgen jobs (enabled + no user-provided TLS) or trustManager.enabled
+  ## needs it.
   serviceAccount:
     create: true
     name: ""  # If empty, will use generated name
   
   ## RBAC for certificate generation
+  ## Covers the hook RBAC shared by BOTH job sets (secrets Role/Binding and the
+  ## webhook-configuration patch ClusterRole/Binding): the certgen jobs AND the
+  ## trust-manager hook jobs (which reuse the certgen ServiceAccount). Setting
+  ## create=false removes it entirely and breaks both job sets.
   rbac:
     create: true
-  
+
+  ## Resource requests/limits for the hook job containers. Consumed by the
+  ## trust-manager cert/patch job containers; the certgen job containers carry
+  ## the same values inline.
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
   ## Certificate validity in days
   certValidityDays: 365
 

@@ -1,3 +1,11 @@
+{{- /* customCA validation (mirrors configmap.yaml so it also fires for
+       --show-only of this template): mutual exclusion and ConfigMap-only kind. */}}
+{{- if and .Values.customCA.pem .Values.customCA.existingSecret }}
+{{- fail "customCA.pem and customCA.existingSecret are mutually exclusive" }}
+{{- end }}
+{{- if and .Values.customCA.existingSecret (ne .Values.customCA.existingSecretKind "ConfigMap") }}
+{{- fail (printf "customCA.existingSecretKind=%s is not supported: trust-manager bundle sources accept only ConfigMaps" .Values.customCA.existingSecretKind) }}
+{{- end }}
 {{- if .Values.trustManager.enabled }}
 apiVersion: trust.cert-manager.io/v1alpha1
 kind: Bundle
@@ -16,10 +24,19 @@ metadata:
 spec:
   sources:
   - useDefaultCAs: true
-  {{- if or .Values.customCA.pem (and .Values.customCA.existingSecret (eq .Values.customCA.existingSecretKind "ConfigMap")) }}
+  {{- if .Values.customCA.pem }}
+  # Chart-managed ConfigMap created by configmap.yaml in the release namespace
+  # (the trust namespace), so the Bundle can source it.
   - configMap:
       name: custom-ca-certificates
       key: ca.pem
+  {{- else if .Values.customCA.existingSecret }}
+  # The user's own ConfigMap, referenced directly: it must already exist in the
+  # trust namespace (trust-manager.app.trust.namespace, default the release
+  # namespace) — the chart neither creates nor copies it.
+  - configMap:
+      name: {{ .Values.customCA.existingSecret }}
+      key: {{ .Values.customCA.existingSecretKey }}
   {{- end }}
   target:
     configMap:

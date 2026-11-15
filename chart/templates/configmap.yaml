@@ -1,4 +1,17 @@
-{{- if and (not .Values.customCA.existingSecret) .Values.customCA.pem }}
+{{- /* customCA validation, evaluated on EVERY render (this template is also
+       included by deployment.yaml's checksum annotation), so misconfiguration
+       fails loudly regardless of trustManager.enabled or --show-only. */}}
+{{- if and .Values.customCA.pem .Values.customCA.existingSecret }}
+{{- fail "customCA.pem and customCA.existingSecret are mutually exclusive" }}
+{{- end }}
+{{- if and .Values.customCA.existingSecret (ne .Values.customCA.existingSecretKind "ConfigMap") }}
+{{- fail (printf "customCA.existingSecretKind=%s is not supported: trust-manager bundle sources accept only ConfigMaps" .Values.customCA.existingSecretKind) }}
+{{- end }}
+{{- /* Only the pem path creates the chart-managed ConfigMap. The
+       existingSecret path references the user's own ConfigMap directly (see
+       trust-bundle.yaml); with the mutual exclusion above enforced, existingSecret
+       and pem can never both be set here. */}}
+{{- if .Values.customCA.pem }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
