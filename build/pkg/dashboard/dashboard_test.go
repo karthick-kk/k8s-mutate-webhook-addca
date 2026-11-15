@@ -1962,6 +1962,73 @@ func TestSettingsCardsMAPBanner(t *testing.T) {
 	assert.Contains(t, body, `<span class="chip chip-neutral">Read-only</span>`)
 }
 
+// --- Phase 5: engine mode from the environment ---
+
+// TestSummaryEngineFromDeps: main threads ENGINE_MODE into Deps.Engine and
+// /api/summary reports it (phase-5 task 3). The payload shape is unchanged —
+// only the value stops being hardcoded. An empty dep (cold start, tests that
+// never set it) keeps reporting the webhook default.
+func TestSummaryEngineFromDeps(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	assert.Equal(t, "map", out["engine"])
+
+	srv = New(Deps{Stats: stats.NewEngine(10)})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	out = map[string]any{}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+	assert.Equal(t, "webhook", out["engine"])
+}
+
+// TestSummaryFragmentMapBannerLive: with Deps.Engine=map the polled overview
+// fragment serves the MAP banner instead of the webhook health card — the
+// phase-3 defensive branch over the live HTTP route, not just template-direct.
+func TestSummaryFragmentMapBannerLive(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/fragments/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "map engine — admission stats unavailable")
+	assert.Contains(t, body, `role="status"`)
+	assert.NotContains(t, body, "Webhook health")
+}
+
+// TestSettingsPageMapEngineLive: the Settings page shows the MAP banner and
+// drops the webhook compatibility note when the dep says map.
+func TestSettingsPageMapEngineLive(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?page=settings", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "map engine — admission is enforced by network policy")
+	assert.NotContains(t, body, "MutatingAdmissionWebhook")
+}
+
+// TestLayoutEngineBadgeFollowsMode: the shell header's engine badge reports
+// the same value as /api/summary — no webhook/map split-brain between header
+// and pages.
+func TestLayoutEngineBadgeFollowsMode(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10), Engine: "map"})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `<span class="engine-badge">map</span>`)
+
+	srv = New(Deps{Stats: stats.NewEngine(10)})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `<span class="engine-badge">webhook</span>`)
+}
+
 // TestTask6PagesRenderWithoutDeps: cold start (nil bundle reader, empty
 // audit) — every new page still renders 200, degrading to its empty states.
 func TestTask6PagesRenderWithoutDeps(t *testing.T) {

@@ -33,6 +33,18 @@ type summaryView struct {
 	Version            string
 }
 
+// engineMode reports the admission engine this release runs: Deps.Engine as
+// threaded by main from ENGINE_MODE, defaulting to "webhook" when unset (cold
+// start, tests that never wire it). The UI branches on != webhook, so every
+// consumer — /api/summary, the summary fragment, the Settings page and the
+// shell header badge — must resolve through this one helper.
+func (s *Server) engineMode() string {
+	if s.deps.Engine == "" {
+		return "webhook"
+	}
+	return s.deps.Engine
+}
+
 // summarySnapshot computes the overview snapshot in one pass from the same
 // in-process deps as /api/summary. Every input is an in-process snapshot, so
 // cluster-data problems degrade to zero values (fail-open) rather than 500s —
@@ -40,7 +52,7 @@ type summaryView struct {
 // degrade the same way instead of panicking.
 func (s *Server) summarySnapshot() summaryView {
 	v := summaryView{
-		Engine:           "webhook",
+		Engine:           s.engineMode(),
 		Version:          Version,
 		DecisionCounters: map[string]uint64{},
 	}

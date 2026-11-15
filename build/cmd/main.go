@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -298,6 +299,10 @@ func buildServer(opts buildServerOpts) *runtime {
 		if port == "" {
 			port = defaultDashboardPort
 		}
+		// ENGINE_MODE (chart sets webhook|map): what the dashboard reports as
+		// the active admission engine on /api/summary, the header badge and
+		// the mode banners. The admission listener itself is unaffected.
+		engineMode := normalizeEngineMode(envDefault("ENGINE_MODE", "webhook"))
 		ds := dashboard.New(dashboard.Deps{
 			Stats:     rt.stats,
 			Resolver:  informer,
@@ -306,6 +311,7 @@ func buildServer(opts buildServerOpts) *runtime {
 			Client:    client,
 			ReadOnly:  opts.DashboardReadOnly,
 			Registry:  rt.registry,
+			Engine:    engineMode,
 		})
 		rt.dashboard = &http.Server{
 			Addr:    ":" + port,
@@ -359,6 +365,22 @@ func envBool(key string, def bool) bool {
 		return def
 	}
 	return v
+}
+
+// normalizeEngineMode maps the two documented ENGINE_MODE values
+// (webhook|map, case-insensitive) and falls back to "webhook" with a warning
+// on anything else — the dashboard UI branches on "not webhook" to light the
+// MAP banners, so a garbage value must not impersonate map mode.
+func normalizeEngineMode(raw string) string {
+	switch strings.ToLower(raw) {
+	case "map":
+		return "map"
+	case "", "webhook":
+		return "webhook"
+	default:
+		log.Printf("warning: invalid ENGINE_MODE %q, using \"webhook\"", raw)
+		return "webhook"
+	}
 }
 
 func main() {

@@ -31,6 +31,9 @@ type Deps struct {
 	Client    kubernetes.Interface
 	ReadOnly  bool
 	Registry  *prometheus.Registry // nil → /metrics returns 503 until wired in Task 8; main always provides one
+	// Engine is the admission engine the release runs ("webhook"|"map"),
+	// threaded by main from ENGINE_MODE. Empty → "webhook" (see engineMode).
+	Engine string
 }
 
 // Server is the dashboard API server: a ServeMux plus the in-memory audit
@@ -138,7 +141,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = uiPages[0].Name
 	}
-	data := pageData{Engine: "webhook", Version: Version, ReadOnly: s.deps.ReadOnly}
+	data := pageData{Engine: s.engineMode(), Version: Version, ReadOnly: s.deps.ReadOnly}
 	for _, p := range uiPages {
 		data.Nav = append(data.Nav, navItem{
 			Name: p.Name, Label: p.Label, Icon: p.Icon, Active: p.Name == name,

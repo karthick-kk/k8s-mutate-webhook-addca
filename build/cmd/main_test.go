@@ -322,3 +322,58 @@ func TestMutateObservesDurationHistogram(t *testing.T) {
 	assert.Equal(t, uint64(1), samples["Pod"], "success path observed with kind=Pod")
 	assert.Equal(t, uint64(1), samples[""], "error path observed with envelope kind fallback")
 }
+
+// --- Phase 5: ENGINE_MODE → dashboard engine reporting ---
+
+// TestBuildServerEngineModeFromEnv: buildServer reads ENGINE_MODE and threads
+// it into the dashboard, so /api/summary reports the engine the chart installed
+// (map mode) end to end.
+func TestBuildServerEngineModeFromEnv(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	})
+	t.Setenv("ENGINE_MODE", "map")
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	w := httptest.NewRecorder()
+	rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "map", body["engine"])
+}
+
+// Without ENGINE_MODE (or with an empty one) the dashboard reports the
+// webhook default.
+func TestBuildServerEngineModeDefault(t *testing.T) {
+	stubKubeClient(t, func() (kubernetes.Interface, error) {
+		return fake.NewSimpleClientset(), nil
+	})
+	t.Setenv("ENGINE_MODE", "")
+
+	rt := buildServer(buildServerOpts{DashboardEnabled: true})
+	require.NotNil(t, rt.dashboard)
+	defer rt.cancel() // stop informer goroutines
+
+	w := httptest.NewRecorder()
+	rt.dashboard.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/summary", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "webhook", body["engine"])
+}
+
+// normalizeEngineMode maps the two documented values (case-insensitive) and
+// falls back to webhook with a warning on anything else — the UI branches on
+// "not webhook", so a garbage value must not light the MAP banners.
+func TestNormalizeEngineMode(t *testing.T) {
+	assert.Equal(t, "webhook", normalizeEngineMode("webhook"))
+	assert.Equal(t, "webhook", normalizeEngineMode("Webhook"))
+	assert.Equal(t, "map", normalizeEngineMode("map"))
+	assert.Equal(t, "map", normalizeEngineMode("MAP"))
+	assert.Equal(t, "webhook", normalizeEngineMode(""))
+	assert.Equal(t, "webhook", normalizeEngineMode("banana"))
+}
