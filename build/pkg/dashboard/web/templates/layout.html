@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · kubetrust</title>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/base.css">
+  <link rel="stylesheet" href="/static/uplot.min.css">
+  <script>
+    // Apply the persisted theme before first paint (no flash). Defaults to
+    // the Portainer scheme: light content + dark sidebar (spec §10.1).
+    (function () {
+      try {
+        var t = localStorage.getItem("kubetrust-theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.dataset.theme = t;
+        }
+      } catch (e) { /* storage unavailable: keep the light default */ }
+    })();
+  </script>
+</head>
+<body hx-headers='{"Content-Type": "application/json"}'>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <aside class="sidebar">
+    <div class="sidebar-logo">kubetrust</div>
+    <nav class="sidebar-nav" aria-label="Primary">
+      {{- range .Nav}}
+      <a class="nav-item{{if .Active}} active{{end}}" href="/?page={{.Name}}"{{if .Active}} aria-current="page"{{end}}>
+        <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#{{.Icon}}"></use></svg>
+        <span class="nav-label">{{.Label}}</span>
+      </a>
+      {{- end}}
+    </nav>
+    <div class="sidebar-footer">
+      <span class="engine-badge">{{.Engine}}</span>
+      <span class="sidebar-version num" title="webhook version">{{.Version}}</span>
+    </div>
+  </aside>
+  <div class="shell">
+    <header class="topbar">
+      <h1 class="page-title">{{.Title}}</h1>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false" aria-label="Switch to dark theme">
+        <svg class="icon icon-sun" aria-hidden="true"><use href="/static/icons/icons.svg#i-sun"></use></svg>
+        <svg class="icon icon-moon" aria-hidden="true"><use href="/static/icons/icons.svg#i-moon"></use></svg>
+      </button>
+    </header>
+    <main id="content" class="content" tabindex="-1">
+      {{- template "content" .}}
+    </main>
+  </div>
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/ext/sse.js" defer></script>
+  <script src="/static/uplot.iife.min.js" defer></script>
+  <script>
+    // Theme toggle: flips data-theme on <html> and persists the choice.
+    (function () {
+      var btn = document.getElementById("theme-toggle");
+      var root = document.documentElement;
+      function current() { return root.dataset.theme === "dark" ? "dark" : "light"; }
+      function sync() {
+        var dark = current() === "dark";
+        btn.setAttribute("aria-pressed", dark ? "true" : "false");
+        btn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+      }
+      btn.addEventListener("click", function () {
+        var next = current() === "dark" ? "light" : "dark";
+        root.dataset.theme = next;
+        try { localStorage.setItem("kubetrust-theme", next); } catch (e) { /* keep session-only */ }
+        sync();
+      });
+      sync();
+    })();
+  </script>
+</body>
+</html>

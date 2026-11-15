@@ -1,0 +1,182 @@
+/*
+ * kubetrust dashboard design tokens — the single source of truth for every
+ * color, spacing, radius, shadow, font size and duration (DESIGN.md, spec
+ * §10.3). No raw hex outside this file. Light theme is :root; the theme
+ * toggle sets data-theme="dark" on <html> for the dark overrides. The
+ * sidebar keeps its navy palette in both themes.
+ *
+ * Undefined-by-design: per-component values live here as tokens too, so
+ * base.css stays free of literals.
+ */
+
+:root {
+  /* Surfaces & text (light content theme) */
+  --color-bg: #f4f5f7;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f0f2f5;
+  --color-text: #24292f;
+  --color-text-muted: #57606a;
+  --color-border: #d0d7de;
+  --color-border-strong: #8c959f;
+
+  /* Action (primary blue is the only action color) */
+  --color-primary: #1f6feb;
+  --color-primary-hover: #1a5cc7;
+  --color-primary-soft: #e2effd;
+  --color-on-primary: #ffffff;
+  /* Links are darker than the action blue: #1a5cc7 holds AA on both the page
+     background (5.66:1) and surfaces (6.18:1); #1f6feb fails on the page bg. */
+  --color-link: #1a5cc7;
+  /* Info chip text: darker than --color-primary to hold AA on the soft fill
+     (5.29:1 on #e2effd). */
+  --color-info-text: #1a5cc7;
+
+  /* Semantic set — RESERVED (DESIGN.md usage rules):
+     green = protected/ok, amber = warning/expiry < 30d,
+     red = error/missing/expiry < 7d, gray = excluded/disabled */
+  --color-success: #116933;
+  --color-success-chip-bg: #ddf3e4;
+  --color-success-chip-border: #a3d9b7;
+  --color-warning: #8a5a00;
+  --color-warning-chip-bg: #fdf1d6;
+  --color-warning-chip-border: #ecd39a;
+  --color-danger: #b3261e;
+  --color-danger-chip-bg: #fbe5e3;
+  --color-danger-chip-border: #efb1ac;
+  --color-neutral: #57606a;
+  --color-neutral-chip-bg: #eaeef2;
+  --color-neutral-chip-border: #d0d7de;
+
+  /* Danger action (destructive confirm buttons) */
+  --color-danger-action: #c93c37;
+  --color-danger-action-hover: #b02e26;
+
+  /* Sidebar — dark navy in BOTH themes (spec §10.1) */
+  --sidebar-bg: #16222e;
+  --sidebar-hover: #1f3040;
+  --sidebar-active: #27405a;
+  --sidebar-active-text: #ffffff;
+  --sidebar-text: #c6d3e0;
+  --sidebar-muted: #8fa3b6;
+  --sidebar-border: #2c4257;
+
+  /* Type */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo,
+    Consolas, monospace;
+  --text-xs: 0.75rem;      /* 12px — chips, meta */
+  --text-sm: 0.8125rem;    /* 13px — dense tables, sidebar */
+  --text-md: 0.875rem;     /* 14px — body, buttons, inputs */
+  --text-lg: 1rem;         /* 16px — section headings */
+  --text-xl: 1.25rem;      /* 20px — card titles */
+  --text-stat: 1.75rem;    /* 28px — stat-card numbers */
+  --leading-tight: 1.25;
+  --leading-md: 1.45;
+
+  /* Spacing — 8px grid; --space-1 half-step only inside chips/icons/cells */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 48px;
+
+  /* Layout */
+  --sidebar-w: 224px;
+  --sidebar-w-collapsed: 64px;
+  --header-h: 56px;
+  --content-max: 1280px;
+  --table-row-h: 40px;
+  --table-row-dense-h: 36px;
+
+  /* Component geometry — every fixed component dimension lives here so
+     base.css stays free of literals. Proportional units (%, em, vw, ch,
+     calc() of tokens) are exempt. */
+  --icon-size: 20px;
+  --icon-size-sm: 16px;
+  --icon-size-lg: 32px;
+  --stroke-w: 2px;
+  --chip-dot: 6px;
+  --drawer-w: 480px;
+  --toast-max-w: 360px;
+  --toast-accent-w: 3px;
+  --dialog-max-w: 440px;
+  --measure: 40ch;
+  --stat-card-min: 180px;
+  --toggle-w: 36px;
+  --toggle-h: 20px;
+
+  /* Radii */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgb(16 24 32 / 0.08), 0 1px 3px rgb(16 24 32 / 0.10);
+  --shadow-2: 0 4px 12px rgb(16 24 32 / 0.16);
+  --shadow-3: -8px 0 24px rgb(16 24 32 / 0.28);
+  --backdrop: rgb(16 24 32 / 0.45);
+
+  /* Motion — 150–200ms ease-out, nothing over 250ms (spec §10.3) */
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Stacking */
+  --z-header: 100;
+  --z-backdrop: 200;
+  --z-drawer: 210;
+  --z-toast: 300;
+}
+
+/* Dark content theme — sidebar tokens intentionally unchanged. */
+[data-theme="dark"] {
+  --color-bg: #151b23;
+  --color-surface: #1d242e;
+  --color-surface-alt: #242e3a;
+  --color-text: #e6edf3;
+  --color-text-muted: #99a4b0;
+  --color-border: #2f3a46;
+  --color-border-strong: #465362;
+
+  --color-primary: #316dca;
+  --color-primary-hover: #3f7fd9;
+  --color-primary-soft: #1c3550;
+  --color-on-primary: #ffffff;
+  --color-link: #58a6ff;
+  --color-info-text: #58a6ff; /* 4.96:1 on the dark soft fill */
+
+  --color-success: #56d364;
+  --color-success-chip-bg: #12351f;
+  --color-success-chip-border: #1e5a30;
+  --color-warning: #dbb457;
+  --color-warning-chip-bg: #3a2d10;
+  --color-warning-chip-border: #6b5416;
+  --color-danger: #f2685f;
+  --color-danger-chip-bg: #3d1a18;
+  --color-danger-chip-border: #6e2c28;
+  --color-neutral: #99a4b0;
+  --color-neutral-chip-bg: #263040;
+  --color-neutral-chip-border: #3d4b5c;
+
+  /* Danger action keeps the light-theme red: #e5695e failed AA with white
+     text (3.22:1). Hover lightens (dark-theme convention) while staying AA
+     (4.56:1). */
+  --color-danger-action: #c93c37;
+  --color-danger-action-hover: #d0453d;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.45);
+  --shadow-2: 0 4px 12px rgb(0 0 0 / 0.5);
+  --shadow-3: -8px 0 24px rgb(0 0 0 / 0.6);
+  --backdrop: rgb(0 0 0 / 0.55);
+}
+
+/* Motion collapses for users who opt out (DESIGN.md guardrail 11). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+  }
+}

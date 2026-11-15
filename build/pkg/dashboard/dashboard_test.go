@@ -598,3 +598,108 @@ func TestBundleReaderNotConfigured(t *testing.T) {
 	require.Equal(t, http.StatusServiceUnavailable, w.Code)
 	assert.Contains(t, w.Body.String(), "bundle reader not configured")
 }
+
+// getRaw fetches a path without JSON decoding, for HTML and static-asset
+// assertions.
+func (e *testEnv) getRaw(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w
+}
+
+// TestIndexServesShell is the render smoke test for the Portainer-style shell
+// (spec §10.1): sidebar with 7 nav links, theme toggle, engine badge + version,
+// JSON content-type header for htmx writes, theme persistence script.
+func TestIndexServesShell(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	body := w.Body.String()
+
+	// Sidebar: exactly 7 nav items, one per phase page (spec §10.2).
+	assert.Equal(t, 7, strings.Count(body, `class="nav-item`), "sidebar must render 7 nav links")
+	for _, page := range []string{"overview", "namespaces", "workloads", "bundle", "events", "audit", "settings"} {
+		assert.Contains(t, body, `href="/?page=`+page+`"`, "missing nav link for %s", page)
+	}
+	assert.Contains(t, body, `aria-current="page"`, "default page must be highlighted as active")
+
+	// Header: theme toggle (aria-pressed) + persisted theme script.
+	assert.Contains(t, body, `id="theme-toggle"`)
+	assert.Contains(t, body, `aria-pressed=`)
+	assert.Contains(t, body, "kubetrust-theme", "localStorage theme persistence key")
+
+	// Sidebar footer: engine badge + pinned version.
+	assert.Contains(t, body, `class="engine-badge">webhook</span>`)
+	assert.Contains(t, body, `class="sidebar-version num"`, "version pinned at sidebar bottom")
+
+	// htmx writes must declare application/json (cross-site guard + PUTs).
+	assert.Contains(t, body, `hx-headers='{"Content-Type": "application/json"}'`)
+
+	// Vendored assets referenced by the shell.
+	assert.Contains(t, body, `/static/htmx.min.js`)
+	assert.Contains(t, body, `/static/ext/sse.js`)
+	assert.Contains(t, body, `/static/tokens.css`)
+	assert.Contains(t, body, `/static/base.css`)
+}
+
+// TestIndexPageSelect verifies ?page=<name> selects the content page with
+// Overview as default, unknown names 404, and the active highlight follows.
+func TestIndexPageSelect(t *testing.T) {
+	e := newTestEnv(t, false)
+
+	w := e.getRaw(t, "/")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "Overview", "no ?page must default to Overview")
+
+	w = e.getRaw(t, "/?page=workloads")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "Workloads", "page title must follow ?page")
+	assert.Regexp(t, `href="/\?page=workloads"[^>]*aria-current="page"`, body,
+		"selected page must be the active nav item")
+	assert.NotRegexp(t, `href="/\?page=overview"[^>]*aria-current="page"`, body,
+		"non-selected pages must not be active")
+
+	w = e.getRaw(t, "/?page=bogus")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	w = e.getRaw(t, "/nope")
+	assert.Equal(t, http.StatusNotFound, w.Code, "non-root paths must 404, not render the shell")
+}
+
+// TestStaticAssetsServed verifies the embedded /static/ tree: vendored
+// libraries, design tokens, base styles and the icon sprite all 200 with
+// content; unknown assets 404.
+func TestStaticAssetsServed(t *testing.T) {
+	e := newTestEnv(t, false)
+	for _, path := range []string{
+		"/static/htmx.min.js",
+		"/static/ext/sse.js",
+		"/static/uplot.iife.min.js",
+		"/static/uplot.min.css",
+		"/static/tokens.css",
+		"/static/base.css",
+		"/static/icons/icons.svg",
+	} {
+		w := e.getRaw(t, path)
+		require.Equal(t, http.StatusOK, w.Code, "%s must be served", path)
+		assert.NotEmpty(t, w.Body.Bytes(), "%s must not be empty", path)
+	}
+	assert.Contains(t, e.getRaw(t, "/static/htmx.min.js").Body.String(), "htmx")
+	assert.Contains(t, e.getRaw(t, "/static/icons/icons.svg").Body.String(), "i-dashboard")
+
+	w := e.getRaw(t, "/static/no-such-asset.js")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// The shell must render even with zero collaborators configured (cold start):
+// template data derives from server fields, never from a nil dereference.
+func TestIndexShellWithoutDeps(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 7, strings.Count(w.Body.String(), `class="nav-item`))
+}

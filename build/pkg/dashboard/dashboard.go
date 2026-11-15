@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/bundle"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard/web"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/stats"
@@ -66,6 +67,72 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7: SSE stream
 	s.mux.HandleFunc("/api/audit", s.handleAudit)
 	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 until registry wired in Task 8
+	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
+	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
+}
+
+// uiPages is the sidebar/nav registry (spec §10.2): page name → label + icon.
+// GET / serves the shell for these names; unknown ?page= values are 404s.
+var uiPages = []struct {
+	Name  string
+	Label string
+	Icon  string
+}{
+	{"overview", "Overview", "i-dashboard"},
+	{"namespaces", "Namespaces", "i-cube"},
+	{"workloads", "Workloads", "i-pods"},
+	{"bundle", "Trust Bundle", "i-certificate"},
+	{"events", "Events", "i-pulse"},
+	{"audit", "Audit", "i-list"},
+	{"settings", "Settings", "i-gear"},
+}
+
+// navItem is one sidebar entry; Active drives the highlight + aria-current.
+type navItem struct {
+	Name   string
+	Label  string
+	Icon   string
+	Active bool
+}
+
+// pageData feeds layout.html and the content templates.
+type pageData struct {
+	Title   string
+	Page    string
+	Engine  string
+	Version string
+	Nav     []navItem
+}
+
+// handleIndex serves the Portainer-style shell (spec §10.1): sidebar nav with
+// active highlight, header with page title + theme toggle, content column.
+// ?page=<name> selects the page (Overview default); unknown names and
+// non-root paths are 404s. Pages themselves arrive in tasks 3-6.
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	name := r.URL.Query().Get("page")
+	if name == "" {
+		name = uiPages[0].Name
+	}
+	data := pageData{Engine: "webhook", Version: Version}
+	for _, p := range uiPages {
+		data.Nav = append(data.Nav, navItem{
+			Name: p.Name, Label: p.Label, Icon: p.Icon, Active: p.Name == name,
+		})
+		if p.Name == name {
+			data.Title = p.Label
+			data.Page = p.Name
+		}
+	}
+	if data.Title == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = web.Templates.ExecuteTemplate(w, "layout.html", data)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
