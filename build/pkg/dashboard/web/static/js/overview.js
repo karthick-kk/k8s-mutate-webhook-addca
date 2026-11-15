@@ -215,6 +215,9 @@
     chip.className = 'chip ' + cls;
     chip.textContent = text;
     chip.removeAttribute('aria-busy');
+    // Drop the loading placeholder's name too, or the accessible name would
+    // stay "Loading trust bundle status" after the real text lands.
+    chip.removeAttribute('aria-label');
   }
 
   /* ---------- Mini live event feed (htmx SSE ext) ---------- */

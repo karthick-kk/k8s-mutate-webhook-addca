@@ -836,8 +836,10 @@ func TestOverviewPageRenders(t *testing.T) {
 	assert.Contains(t, body, `id="spark-data"`)
 	assert.Contains(t, body, `<script src="/static/js/overview.js" defer></script>`)
 
-	// Bundle chip: skeleton placeholder until the client fetch resolves.
-	assert.Contains(t, body, `id="bundle-chip"`)
+	// Bundle chip: skeleton placeholder until the client fetch resolves. It is
+	// a named live region (role=status) so the loading label is announced and
+	// the resolved severity chip replaces it (task 7 a11y pass).
+	assert.Contains(t, body, `<span class="skeleton chip-skeleton" id="bundle-chip" role="status" aria-busy="true"`)
 	assert.Contains(t, body, "Trust bundle")
 
 	// Mini live feed: SSE connection on the pinned events endpoint, polite
@@ -1959,4 +1961,106 @@ func TestTask6PagesRenderWithoutDeps(t *testing.T) {
 		srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?page="+page, nil))
 		assert.Equal(t, http.StatusOK, w.Code, "?page=%s must render on cold start", page)
 	}
+}
+
+// --- Task 7: page titles, theme toggle, a11y pass ---
+
+// TestIndexPageTitles covers the page-title contract (task brief item 2):
+// every nav page renders "<Label> · kubetrust" as document.title and as the
+// header h1 — exactly one h1 per page (headings hierarchy). Navigation is
+// full-page GETs, so the server-rendered title is the sync mechanism; the
+// sidebar's aria-current follows the selected page.
+func TestIndexPageTitles(t *testing.T) {
+	e := newTestEnv(t, false)
+	for _, tc := range []struct{ page, label string }{
+		{"", "Overview"},
+		{"overview", "Overview"},
+		{"namespaces", "Namespaces"},
+		{"workloads", "Workloads"},
+		{"bundle", "Trust Bundle"},
+		{"events", "Events"},
+		{"audit", "Audit"},
+		{"settings", "Settings"},
+	} {
+		t.Run("page="+tc.page, func(t *testing.T) {
+			path := "/"
+			if tc.page != "" {
+				path = "/?page=" + tc.page
+			}
+			w := e.getRaw(t, path)
+			require.Equal(t, http.StatusOK, w.Code)
+			body := w.Body.String()
+
+			assert.Contains(t, body, "<title>"+tc.label+" · kubetrust</title>",
+				"document.title must be %q", tc.label+" · kubetrust")
+			assert.Equal(t, 1, strings.Count(body, "<h1"), "exactly one h1 per page")
+			assert.Contains(t, body, `<h1 class="page-title">`+tc.label+"</h1>",
+				"the header h1 names the page")
+
+			// Sidebar active state stays server-rendered and correct.
+			for _, p := range []string{"overview", "namespaces", "workloads", "bundle", "events", "audit", "settings"} {
+				re := regexp.MustCompile(`href="/\?page=` + p + `"[^>]*aria-current="page"`)
+				if p == tc.page || (tc.page == "" && p == "overview") {
+					assert.True(t, re.MatchString(body), "%s must be the active nav item", p)
+				} else {
+					assert.False(t, re.MatchString(body), "%s must not be active", p)
+				}
+			}
+		})
+	}
+}
+
+// TestThemeToggleAccessibility covers the theme-toggle contract (task brief
+// item 1): the button renders the light default (aria-pressed="false",
+// "Switch to dark theme"), the inline sync script flips both aria-pressed and
+// aria-label for both themes and persists the choice, and the pre-paint
+// bootstrap sits in <head> so a persisted theme applies before first paint
+// (no flash). Also covers the skip link (brief item 4): it targets the
+// content main, which is focusable via tabindex="-1".
+func TestThemeToggleAccessibility(t *testing.T) {
+	e := newTestEnv(t, false)
+	body := e.getRaw(t, "/").Body.String()
+
+	// Default (light) state matches the markup so first paint and the
+	// accessibility tree agree before the sync script runs.
+	assert.Contains(t, body,
+		`<button id="theme-toggle" class="icon-btn" type="button" aria-pressed="false" aria-label="Switch to dark theme">`)
+
+	// The sync script updates both attributes for both themes and persists.
+	assert.Contains(t, body, `btn.setAttribute("aria-pressed", dark ? "true" : "false");`)
+	assert.Contains(t, body, `btn.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");`)
+	assert.Contains(t, body, `localStorage.setItem("kubetrust-theme", next)`)
+
+	// Pre-paint bootstrap: in <head>, reading the persisted theme before the
+	// body (and its first paint) exist.
+	head := strings.SplitN(body, "</head>", 2)[0]
+	assert.Contains(t, head, "kubetrust-theme", "bootstrap must read the persisted key in <head>")
+	assert.Contains(t, head, "document.documentElement.dataset.theme")
+
+	// Skip-to-content target: the content main is programmatically focusable.
+	assert.Contains(t, body, `<a class="skip-link" href="#content">Skip to content</a>`)
+	assert.Regexp(t, `<main id="content"[^>]*tabindex="-1"`, body)
+}
+
+// TestMotionAndColorSchemeTokens pins the reduced-motion and theme-scheme
+// contract at the asset level (task brief item 5): prefers-reduced-motion
+// collapses the duration tokens and disables the shimmer/spin feedback
+// animations; the drawer slides via a CSS transform transition (no JS-driven
+// animation to bypass it); color-scheme follows the theme so native controls
+// match in dark mode.
+func TestMotionAndColorSchemeTokens(t *testing.T) {
+	e := newTestEnv(t, false)
+
+	tokens := e.getRaw(t, "/static/tokens.css").Body.String()
+	assert.Contains(t, tokens, "@media (prefers-reduced-motion: reduce)")
+	assert.Contains(t, tokens, "--dur-fast: 1ms")
+	assert.Contains(t, tokens, "--dur-base: 1ms")
+
+	base := e.getRaw(t, "/static/base.css").Body.String()
+	assert.Contains(t, base, "color-scheme: light")
+	assert.Contains(t, base, "color-scheme: dark")
+	assert.Contains(t, base, "transition: transform var(--dur-base) var(--ease-out)",
+		"the drawer slide is a CSS transform transition")
+	assert.Contains(t, base, "@media (prefers-reduced-motion: reduce)",
+		"shimmer/spin collapse under reduced motion")
 }

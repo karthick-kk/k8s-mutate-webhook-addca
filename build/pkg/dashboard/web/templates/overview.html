@@ -3,7 +3,10 @@
 
 <div class="overview-meta">
   <span class="stat-label" id="bundle-label">Trust bundle</span>
-  <span class="skeleton chip-skeleton" id="bundle-chip" aria-busy="true" aria-label="Loading trust bundle status"></span>
+  {{- /* role=status: a named live region while loading (aria-label is
+         invalid on a roleless span) — the resolved chip text is announced. */}}
+  <span class="skeleton chip-skeleton" id="bundle-chip" role="status" aria-busy="true"
+        aria-label="Loading trust bundle status"></span>
 </div>
 
 <section class="panel" aria-labelledby="spark-title">
