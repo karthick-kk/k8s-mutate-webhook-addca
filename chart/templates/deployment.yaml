@@ -46,6 +46,11 @@ spec:
           value: {{ .Values.webhook.caInjection.configMapKey | quote }}
         - name: CA_CERT_FILENAME
           value: {{ .Values.webhook.caInjection.certFileName | quote }}
+        {{- /* Which admission engine this release runs (webhook | map): the
+               dashboard reports it on /api/summary and lights the MAP UI
+               banners. The admission listener itself starts in both modes. */}}
+        - name: ENGINE_MODE
+          value: {{ .Values.engine.mode | quote }}
         {{- if .Values.dashboard.enabled }}
         - name: DASHBOARD_ENABLED
           value: "true"

@@ -50,7 +50,7 @@ kubectl --context <ctx> port-forward -n kubetrust-system svc/kubetrust 18080:80
 # open http://localhost:18080
 ```
 
-For cluster-external access see [Exposing the Dashboard](#exposing-the-dashboard). For how the admission engine itself is selected (webhook today, MutatingAdmissionPolicy planned), see [docs/engine-modes.md](../docs/engine-modes.md).
+For cluster-external access see [Exposing the Dashboard](#exposing-the-dashboard). For how the admission engine itself is selected (webhook or MutatingAdmissionPolicy), see [docs/engine-modes.md](../docs/engine-modes.md).
 
 ## Configuration
 
@@ -191,7 +191,13 @@ Standard Helm helpers consumed by the chart templates (not present in `values.ya
 
 ### Engine Mode
 
-Admission runs through the **Go webhook** (`MutatingWebhookConfiguration`) — this is the only mode that ships today. A `MutatingAdmissionPolicy` (CEL, in-process) engine mode is planned for Phase 5 and will add an `engine.mode` value when it lands; see [docs/engine-modes.md](../docs/engine-modes.md) for the decision guide and status.
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `engine.mode` | Admission engine: `webhook` renders a `MutatingWebhookConfiguration` and the Go webhook performs every mutation; `map` renders `MutatingAdmissionPolicy` + `MutatingAdmissionPolicyBinding` (CEL evaluated in-process by the API server) and no webhook configuration | `webhook` |
+
+`engine.mode: map` requires Kubernetes >= 1.36 (`admissionregistration.k8s.io/v1` MutatingAdmissionPolicy, GA). On a cluster that does not serve the API, the capabilities guard renders **no admission resources at all** — pods are admitted unmutated and `NOTES.txt` prints a warning. The MAP binding's namespace selector forwards `webhook.namespaceSelector.matchLabels` only; `matchExpressions` fails the render in map mode (unverified on MAP bindings — spike gotcha G12). The dashboard reports the active engine (`ENGINE_MODE` env) and shows MAP banners when `map` is selected. See [docs/engine-modes.md](../docs/engine-modes.md) for the decision guide and mode comparison.
+
+Both engines read the same configuration model: the `kubetrust=enabled` namespace label and the `kubetrust.io/exclude-workloads` annotation. Switching modes is a `helm upgrade --set engine.mode=...` away.
 
 ## Usage Examples
 

@@ -18,10 +18,33 @@ To learn more about the release, try:
 🔐 Using provided TLS certificates.
 {{- end }}
 
+{{- if eq .Values.engine.mode "map" }}
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy" }}
+
+🗺️ Admission engine: MutatingAdmissionPolicy (CEL, in-process — engine.mode=map)
+   - Policies: kubetrust-inject-pod, kubetrust-inject-workload, kubetrust-inject-cronjob
+   - Bindings match namespaces labeled: kubetrust=enabled
+   - Trust bundle ConfigMap: {{ .Values.webhook.caInjection.configMapName }} (key: {{ .Values.webhook.caInjection.configMapKey }})
+   - New policies take effect after the API server's policy refresh (~30s) —
+     workloads created immediately after install may be admitted unmutated.
+   - The kubetrust.io/mount-paths override annotation is IGNORED in map mode
+     (standard mounts only); exclusion annotations behave exactly as in webhook mode.
+   - The webhook pod still runs (dashboard + inventory); its admission
+     endpoint receives no traffic in this mode.
+{{- else }}
+
+⚠️  WARNING: engine.mode=map is set, but this cluster does NOT serve
+   admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (requires Kubernetes >= 1.36).
+   NO admission resources were installed — pods will be admitted UNMUTATED.
+   To restore injection, upgrade with: helm upgrade {{ .Release.Name }} --set engine.mode=webhook
+{{- end }}
+{{- else }}
+
 📋 Webhook Configuration:
    - Service: {{ include "kubetrust.webhookServiceName" . }}.{{ .Release.Namespace }}.svc
    - ConfigMap for CA injection: {{ .Values.webhook.caInjection.configMapName }}
    - ConfigMap key: {{ .Values.webhook.caInjection.configMapKey }}
+{{- end }}
 
 🎯 To enable mutation in a namespace, label it:
 
@@ -50,13 +73,17 @@ To learn more about the release, try:
 ⚠️  No namespaces were labeled automatically. Label namespaces manually to enable mutation.
 {{- end }}
 
-🧪 To test the webhook, deploy a pod in a labeled namespace:
+🧪 To test injection, deploy a pod in a labeled namespace:
 
    kubectl label namespace default kubetrust=enabled
    kubectl run test-pod --image=nginx -n default
    kubectl get pod test-pod -n default -o yaml | grep -A 10 volumeMounts
 
    You should see the CA certificates mounted at /etc/ssl/certs/
+   {{- if eq .Values.engine.mode "map" }}
+   (map mode: wait ~30s after install/upgrade for the API server's policy
+   refresh before creating the test pod)
+   {{- end }}
 
 📚 For more information:
    - Chart README: https://github.com/karthick-kk/kubetrust

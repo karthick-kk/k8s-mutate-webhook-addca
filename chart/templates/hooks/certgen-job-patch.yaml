@@ -3,8 +3,13 @@
        BOTH webhook patch hooks need — the certgen patch job and the
        trust-manager webhook patch job (trust-manager-certgen-job-patch.yaml,
        which patches the trust-manager webhook) — so they render whenever
-       either patch job renders, not just with certGenerator.enabled. */}}
-{{- $certgenPatch := and .Values.certGenerator.enabled (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM) }}
+       either patch job renders, not just with certGenerator.enabled.
+       Map mode (engine.mode=map) renders no MutatingWebhookConfiguration, so
+       the MWC patch job would have nothing to patch and fail the install —
+       it is gated to webhook mode. The certgen CREATE job (certgen-job-create.yaml)
+       still runs in map mode: the webhook pod's admission listener needs the
+       TLS secret to start even though nothing calls it in map mode. */}}
+{{- $certgenPatch := and (eq .Values.engine.mode "webhook") .Values.certGenerator.enabled (not .Values.webhook.tls.existingSecret) (not .Values.webhook.tls.certPEM) }}
 {{- if $certgenPatch }}
 apiVersion: batch/v1
 kind: Job

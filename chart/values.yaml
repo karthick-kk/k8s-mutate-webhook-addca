@@ -1,3 +1,16 @@
+## Admission engine selection
+## - webhook (default): the chart renders a MutatingWebhookConfiguration and
+##   the Go webhook performs every mutation. Works on every Kubernetes version
+##   the chart supports.
+## - map: the chart renders MutatingAdmissionPolicy + Binding resources (CEL
+##   evaluated in-process by the API server). Requires Kubernetes >= 1.36
+##   (admissionregistration.k8s.io/v1). On a cluster that does not serve the
+##   MutatingAdmissionPolicy API the capabilities guard renders NO admission
+##   resources at all — pods are admitted unmutated and NOTES.txt warns.
+## See docs/engine-modes.md for the full decision guide.
+engine:
+  mode: webhook
+
 ## Webhook Configuration
 webhook:
   ## Container image settings
