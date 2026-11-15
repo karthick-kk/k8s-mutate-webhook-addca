@@ -37,7 +37,7 @@ kubectl label namespace <namespace-name> kubetrust-
 ### Check Webhook Status
 ```bash
 kubectl get pods -n kubetrust-system
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 ```
 
 ### View Webhook Configuration
@@ -92,7 +92,7 @@ The webhook automatically mounts CA certificates to:
 kubectl get pods -n kubetrust-system
 
 # 2. Check webhook logs
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 
 # 3. Check certificate secret
 kubectl get secret -n kubetrust-system

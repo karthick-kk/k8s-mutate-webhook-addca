@@ -209,7 +209,7 @@ kubectl get namespace default --show-labels
 kubectl get mutatingwebhookconfiguration kubetrust -o yaml
 
 # View webhook logs
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 ```
 
 ### ConfigMap Not Found

@@ -20,17 +20,22 @@ This guide helps you migrate from the legacy manual deployment to the Helm-based
 
 ## Migration Steps
 
+> In the commands below, `<legacy-name>` stands for the name of your legacy
+> (pre-Helm) webhook deployment, service and MutatingWebhookConfiguration, and
+> `<legacy-label>` for the pod label of that old deployment — substitute the
+> actual names and labels from your cluster.
+
 ### Step 1: Backup Current Configuration
 
 ```bash
 # Export current webhook configuration
-kubectl get mutatingwebhookconfiguration mutateme -o yaml > backup-webhook-config.yaml
+kubectl get mutatingwebhookconfiguration <legacy-name> -o yaml > backup-webhook-config.yaml
 
 # Export current deployment
-kubectl get deployment mutateme -n default -o yaml > backup-deployment.yaml
+kubectl get deployment <legacy-name> -n default -o yaml > backup-deployment.yaml
 
 # Export current service
-kubectl get service mutateme -n default -o yaml > backup-service.yaml
+kubectl get service <legacy-name> -n default -o yaml > backup-service.yaml
 
 # List labeled namespaces
 kubectl get namespaces -l kubetrust=enabled
@@ -46,16 +51,16 @@ kubectl exec -it <kubetrust-pod> -- cat /app/ssl/kubetrust.pem > current-cert.pe
 kubectl exec -it <kubetrust-pod> -- cat /app/ssl/kubetrust.key > current-key.key
 
 # Or from the webhook configuration
-kubectl get mutatingwebhookconfiguration mutateme -o jsonpath='{.webhooks[0].clientConfig.caBundle}' | base64 -d > current-ca.pem
+kubectl get mutatingwebhookconfiguration <legacy-name> -o jsonpath='{.webhooks[0].clientConfig.caBundle}' | base64 -d > current-ca.pem
 ```
 
 ### Step 3: Remove Old Deployment
 
 ```bash
 # Delete old resources
-kubectl delete mutatingwebhookconfiguration mutateme
-kubectl delete deployment mutateme -n default
-kubectl delete service mutateme -n default
+kubectl delete mutatingwebhookconfiguration <legacy-name>
+kubectl delete deployment <legacy-name> -n default
+kubectl delete service <legacy-name> -n default
 
 # Keep namespace labels - they will work with the new deployment
 ```
@@ -140,7 +145,7 @@ helm install kubetrust ./chart \
 ```bash
 # Check webhook is running
 kubectl get pods -n kubetrust-system
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 
 # Check webhook configuration
 kubectl get mutatingwebhookconfiguration
@@ -191,7 +196,7 @@ kubectl apply -f backup-webhook-config.yaml
 
 # Verify old deployment is working
 kubectl get pods -n default
-kubectl logs -n default -l app=mutateme
+kubectl logs -n default -l app=<legacy-label>
 ```
 
 ## Compatibility Notes
@@ -227,7 +232,7 @@ The updated application maintains backward compatibility:
 
 **Solution**:
 ```bash
-kubectl delete mutatingwebhookconfiguration mutateme
+kubectl delete mutatingwebhookconfiguration <legacy-name>
 helm upgrade kubetrust ./chart -n kubetrust-system
 ```
 
@@ -260,7 +265,7 @@ kubectl label namespace <name> kubetrust=enabled
 
 # Check webhook is running
 kubectl get pods -n kubetrust-system
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 
 # Check webhook configuration
 kubectl get mutatingwebhookconfiguration kubetrust -o yaml

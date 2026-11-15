@@ -48,7 +48,7 @@ To learn more about the release, try:
 
 📚 For more information:
    - Chart README: https://github.com/karthick-kk/kubetrust
-   - Check webhook logs: kubectl logs -n {{ .Release.Namespace }} -l app=mutateme
+   - Check webhook logs: kubectl logs -n {{ .Release.Namespace }} -l app=kubetrust
 
 {{- if .Values.trustManager.enabled }}
 

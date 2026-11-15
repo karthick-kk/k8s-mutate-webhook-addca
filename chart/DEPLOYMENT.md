@@ -238,7 +238,7 @@ Key sections:
 ```bash
 # Check webhook pod
 kubectl get pods -n kubetrust-system
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 
 # Check webhook configuration
 kubectl get mutatingwebhookconfiguration
@@ -350,7 +350,7 @@ kubectl label namespace production kubetrust-
 
 **Check logs:**
 ```bash
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 ```
 
 **Common causes:**
@@ -436,7 +436,7 @@ kubectl logs -n kubetrust-system -l app.kubernetes.io/name=trust-manager
 To see detailed webhook logs, check the pod logs:
 
 ```bash
-kubectl logs -n kubetrust-system -l app=mutateme -f
+kubectl logs -n kubetrust-system -l app=kubetrust -f
 ```
 
 The webhook logs will show:
