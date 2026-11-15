@@ -1,7 +1,6 @@
 #!/bin/bash
-# Live dev validation on k3d: fresh cluster, chart deploy (with the proven
-# fresh-cluster workarounds from e2e-dashboard.sh), sample service, and a
-# port-forward for browser access at http://localhost:18080
+# Live dev validation on k3d: fresh cluster, single plain chart install, sample
+# service, and a port-forward for browser access at http://localhost:18080
 #
 # Usage: bash dev-k3d.sh [--teardown]
 set -euo pipefail
@@ -41,47 +40,10 @@ kubectl config use-context "$KCTX" >/dev/null
 echo "==> Importing image into cluster"
 k3d image import "$IMAGE" -c "$CLUSTER_NAME"
 
-echo "==> Installing trust-manager Bundle CRD (vendored under templates/, see e2e-dashboard.sh)"
-helm template "$RELEASE" "$REPO_ROOT/chart" \
-  --show-only charts/trust-manager/templates/crd-trust.cert-manager.io_bundles.yaml \
-  | kubectl apply -f -
-
-echo "==> Deploying chart (first install may race trust-manager's webhook; converged below)"
-helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-  -f "$REPO_ROOT/build/test/values-test.yaml" \
-  --set webhook.image.repository="${IMAGE%%:*}" \
-  --set webhook.image.tag="${IMAGE##*:}" \
-  --set webhook.image.pullPolicy=IfNotPresent \
-  --set trust-manager.crds.enabled=false \
-  --set namespace.skipCreation=true \
-  --set dashboard.enabled=true \
-  --set targetNamespaces[0]=default || echo "    first install failed (fresh-cluster race); converging"
-
-# Fresh-cluster race, two shapes:
-#   (a) helm partially applies (namespace + trust-manager land; Bundle rejected
-#       by the fail-closed webhook) — trust-manager exists, wait passes;
-#   (b) helm fails client-side before applying anything (CRD not yet in
-#       discovery on a slow fresh API server) — nothing exists until the CRD
-#       registers and the install is retried.
-kubectl wait --for=condition=Established crd/bundles.trust.cert-manager.io --timeout=120s
-if ! kubectl get deployment trust-manager -n "$NS" >/dev/null 2>&1; then
-  echo "    retrying install (CRD now established)"
-  helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-    -f "$REPO_ROOT/build/test/values-test.yaml" \
-    --set webhook.image.repository="${IMAGE%%:*}" \
-    --set webhook.image.tag="${IMAGE##*:}" \
-    --set webhook.image.pullPolicy=IfNotPresent \
-    --set trust-manager.crds.enabled=false \
-    --set namespace.skipCreation=true \
-    --set dashboard.enabled=true \
-    --set targetNamespaces[0]=default
-fi
-
-kubectl wait --for=condition=available deployment/trust-manager -n "$NS" --timeout=180s
-CA_BUNDLE="$(kubectl get secret trust-manager-tls -n "$NS" -o jsonpath='{.data.ca}')"
-kubectl patch validatingwebhookconfiguration trust-manager --type=json \
-  -p "[{\"op\":\"replace\",\"path\":\"/webhooks/0/caBundle\",\"value\":\"$CA_BUNDLE\"},{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Ignore\"}]" \
-  >/dev/null
+echo "==> Deploying chart (single install — the chart handles the install race)"
+# No manual workarounds needed: the Bundle CRD ships in chart/crds/ (helm
+# applies it before templates), and the Bundle CR is a weighted post-install
+# hook that runs after the trust-manager webhook patch job.
 helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
   -f "$REPO_ROOT/build/test/values-test.yaml" \
   --set webhook.image.repository="${IMAGE%%:*}" \

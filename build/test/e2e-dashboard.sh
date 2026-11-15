@@ -2,9 +2,9 @@
 # End-to-end smoke for the kubetrust phase-2 dashboard API on a local kind cluster.
 #
 # Mirrors the proven setup in build/test/e2e-kind.sh (docker build, kind cluster,
-# `kind load docker-image` — no registry push, trust-manager Bundle CRD pre-apply,
-# helm install with the known fresh-cluster workarounds) and then exercises the
-# dashboard API served by the webhook on :8680 through a port-forward:
+# `kind load docker-image` — no registry push, plain helm install) and then
+# exercises the dashboard API served by the webhook on :8680 through a
+# port-forward:
 #
 #   /healthz, /api/summary, /api/namespaces, POST .../enable|disable,
 #   PUT .../exclusions, POST /api/workloads/{kind}/{ns}/{name}/restart,
@@ -129,50 +129,24 @@ kubectl config use-context "$KCTX" >/dev/null
 echo "==> Loading image into cluster"
 kind load docker-image "$IMAGE" --name "$CLUSTER_NAME"
 
-echo "==> Installing trust-manager Bundle CRD"
-# The vendored trust-manager chart renders its CRD under templates/ (not crds/),
-# so on a clean cluster helm's client-side validation of the parent chart's own
-# Bundle resource fails before anything is applied. Pre-creating the CRD (and
-# disabling the subchart's copy below with trust-manager.crds.enabled=false)
-# makes a fresh install work without patching chart files.
-helm template "$RELEASE" "$REPO_ROOT/chart" \
-  --show-only charts/trust-manager/templates/crd-trust.cert-manager.io_bundles.yaml \
-  | kubectl apply -f -
-
-echo "==> Deploying chart (install may race trust-manager's webhook; converged below)"
-# values-test.yaml supplies customCA.pem, which the Bundle needs as a source
-# (otherwise trust-manager keeps the bundle unsynced: SYNCED False/SourceNotFound).
+echo "==> Deploying chart (single install — the chart handles the install race)"
+# values-test.yaml supplies customCA.pem, which the Bundle's conditional
+# configMap source includes (otherwise trust-manager keeps the bundle unsynced:
+# SYNCED False/SourceNotFound).
 # namespace.skipCreation=true avoids clashing with --create-namespace.
 # dashboard.enabled=true is the default; passed explicitly so the smoke always
 # exercises the dashboard surface.
-if ! helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
+# No manual workarounds needed: the Bundle CRD ships in chart/crds/ (helm
+# applies it before templates), and the Bundle CR is a weighted post-install
+# hook that runs after the trust-manager webhook patch job.
+helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
     -f "$REPO_ROOT/build/test/values-test.yaml" \
     --set webhook.image.repository="${IMAGE%%:*}" \
     --set webhook.image.tag="${IMAGE##*:}" \
     --set webhook.image.pullPolicy=IfNotPresent \
     --set trust-manager.crds.enabled=false \
     --set namespace.skipCreation=true \
-    --set dashboard.enabled=true; then
-  echo "    first install failed (known fresh-cluster race, see below); converging"
-fi
-# Fresh-cluster race: the chart's Bundle CR is applied before trust-manager is
-# reachable, and trust-manager's validating webhook is fail-closed with an
-# empty caBundle until its post-install patch hook runs. Mirror what that hook
-# does (caBundle from the generated secret + failurePolicy=Ignore), then
-# converge the release with a second upgrade.
-kubectl wait --for=condition=available deployment/trust-manager -n "$NS" --timeout=180s
-CA_BUNDLE="$(kubectl get secret trust-manager-tls -n "$NS" -o jsonpath='{.data.ca}')"
-kubectl patch validatingwebhookconfiguration trust-manager --type=json \
-  -p "[{\"op\":\"replace\",\"path\":\"/webhooks/0/caBundle\",\"value\":\"$CA_BUNDLE\"},{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Ignore\"}]" \
-  >/dev/null
-helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-  -f "$REPO_ROOT/build/test/values-test.yaml" \
-  --set webhook.image.repository="${IMAGE%%:*}" \
-  --set webhook.image.tag="${IMAGE##*:}" \
-  --set webhook.image.pullPolicy=IfNotPresent \
-  --set trust-manager.crds.enabled=false \
-  --set namespace.skipCreation=true \
-  --set dashboard.enabled=true
+    --set dashboard.enabled=true
 
 echo "==> Waiting for webhook and trust-manager"
 kubectl wait --for=condition=available deployment/kubetrust -n "$NS" --timeout=180s
