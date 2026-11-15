@@ -241,11 +241,16 @@ func filterWorkloads(in []inventory.Workload, kind, namespace, status, q string)
 // inventory (namespace, kind, name), narrowed by the spec §11 query filters
 // (kind, namespace, status, q — see filterWorkloads). Filtering runs before
 // the empty-array normalization, so an empty or fully-filtered snapshot
-// serializes as [] not null and clients can iterate unconditionally.
+// serializes as [] not null and clients can iterate unconditionally. A nil
+// inventory (cold start, main not wired yet) degrades to the same [] instead
+// of panicking — the same fail-open rule the UI fragments apply.
 func (s *Server) handleWorkloads(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	workloads := filterWorkloads(s.deps.Inventory.Workloads(),
-		query.Get("kind"), query.Get("namespace"), query.Get("status"), query.Get("q"))
+	var workloads []inventory.Workload
+	if s.deps.Inventory != nil {
+		workloads = filterWorkloads(s.deps.Inventory.Workloads(),
+			query.Get("kind"), query.Get("namespace"), query.Get("status"), query.Get("q"))
+	}
 	if workloads == nil {
 		workloads = []inventory.Workload{}
 	}

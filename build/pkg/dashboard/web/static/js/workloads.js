@@ -1,12 +1,12 @@
 /*
  * kubetrust workloads page behaviors (task 5): the filter bar (kind dropdown,
  * namespace dropdown, single-select status chips, 300ms-debounced text
- * search) drives the rows fragment GETs; row actions — restart rollout via
- * the pinned API endpoint (confirm dialog, success toast + rows refresh,
- * error toast with the server message), exclude via the shared task-4
- * namespace drawer pre-focused on the exclusions editor, and the YAML viewer
- * drawer; plus the table's error-retry state. Shared toasts/drawer/confirm
- * live in dash.js. Trivial by design: el() + textContent, never innerHTML.
+ * search) drives the rows fragment GETs, and the row actions — restart
+ * rollout via the pinned API endpoint (confirm dialog, success toast + rows
+ * refresh, error toast with the server message), exclude via the shared
+ * task-4 namespace drawer (its editors live in dash.js) pre-focused on the
+ * exclusions editor, and the YAML viewer drawer; plus the table's
+ * error-retry state. Trivial by design: el() + textContent, never innerHTML.
  */
 (function () {
   'use strict';
@@ -14,7 +14,6 @@
   var SEARCH_DEBOUNCE_MS = 300; // DESIGN.md filter-bar contract
 
   var searchTimer = null;
-  var excludeFocus = false; // next drawer-open should land on the editor
 
   function $(id) {
     return document.getElementById(id);
@@ -126,57 +125,31 @@
     tbody.appendChild(tr);
   }
 
-  /* ---------- Drawer open/close (delegated: content swaps dynamically) ---------- */
+  /* ---------- Row actions (delegated: rows swap dynamically) ---------- */
 
   function initClicks() {
     document.addEventListener('click', function (e) {
       var t;
-      if ((t = e.target.closest('[data-wl-restart]'))) {
-        return; // htmx posts it after the confirm dialog accepts
-      }
       if ((t = e.target.closest('[data-wl-exclude]'))) {
-        excludeFocus = true; // land on the exclusions editor when it lands
+        // htmx fetches the namespace drawer via hx-get; dash.js slides it in
+        // with focus landing on the exclusions editor — the action's purpose.
         dash.drawer.opener(t);
+        dash.drawer.focusOn('#ns-exclusions-editor');
         return;
       }
       if ((t = e.target.closest('[data-wl-yaml]'))) {
-        excludeFocus = false;
         dash.drawer.opener(t);
-        return;
-      }
-      if (e.target.closest('[data-ns-drawer-close]') ||
-          e.target.closest('[data-wl-drawer-close]') ||
-          e.target.closest('[data-ns-drawer-backdrop]') ||
-          e.target.closest('[data-wl-drawer-backdrop]')) {
-        excludeFocus = false;
-        dash.drawer.close();
+        dash.drawer.focusOn(null); // default: the drawer itself
       }
     });
   }
 
-  /* ---------- htmx wiring: swaps + errors ---------- */
+  /* ---------- htmx wiring: restart feedback + errors ---------- */
 
   function initHtmxWiring() {
     if (!window.htmx) {
       return;
     }
-    document.addEventListener('htmx:afterSwap', function (e) {
-      if (!e.target || e.target.id !== 'drawer-root') {
-        return;
-      }
-      dash.drawer.slideIn(function (d) {
-        if (excludeFocus) {
-          excludeFocus = false;
-          var sec = d.querySelector('#ns-exclusions-editor');
-          if (sec) {
-            sec.setAttribute('tabindex', '-1'); // focusable, announced by its heading
-            sec.focus();
-            return;
-          }
-        }
-        d.focus();
-      });
-    });
     document.addEventListener('htmx:afterRequest', function (e) {
       var detail = e.detail || {};
       var elt = detail.elt;
@@ -188,7 +161,7 @@
       var row = elt.closest('tr');
       dash.toast('success', 'Rollout restart started for ' +
         (row ? row.getAttribute('data-wl-kind') + ' ' + row.getAttribute('data-wl-name') : 'workload') + '.');
-      refreshRows(); // the restartedAt annotation moves the row's age basis
+      refreshRows(); // bring the table back to the post-restart state
     });
     document.addEventListener('htmx:responseError', function (e) {
       var detail = e.detail || {};
@@ -210,6 +183,9 @@
     initClicks();
     initHtmxWiring();
     dash.initConfirmDialog();
+    // The shared drawer saved exclusions for a namespace: re-fetch the rows
+    // so statuses (Excluded counts) reflect it.
+    document.addEventListener('dash:drawer-saved', refreshRows);
   }
 
   if (document.readyState === 'loading') {

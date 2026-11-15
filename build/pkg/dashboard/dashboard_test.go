@@ -1178,8 +1178,9 @@ func TestNamespacesPageRenders(t *testing.T) {
 	assert.Contains(t, body, `id="confirm-dialog"`)
 	assert.Contains(t, body, `class="confirm-dialog"`)
 
-	// Refresh affordance + page script.
+	// Refresh affordance + page scripts (dash.js carries the drawer editors).
 	assert.Contains(t, body, `id="ns-refresh"`)
+	assert.Contains(t, body, `<script src="/static/js/dash.js" defer></script>`)
 	assert.Contains(t, body, `<script src="/static/js/namespaces.js" defer></script>`)
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 }
@@ -1455,8 +1456,12 @@ func TestWorkloadsPageRenders(t *testing.T) {
 	assert.Contains(t, body, `id="confirm-dialog"`)
 	assert.Contains(t, body, `id="wl-refresh"`)
 
-	// Page scripts: shared dash.js helpers, then the page script.
-	assert.Contains(t, body, `<script src="/static/js/dash.js" defer></script>`)
+	// Page scripts: dash.js is the shared module that wires the namespace
+	// drawer's exclusions editor (add/remove/save) the Exclude action opens —
+	// without it the drawer's controls would be inert on this page — then the
+	// page script.
+	assert.Contains(t, body, `<script src="/static/js/dash.js" defer></script>`,
+		"dash.js must load: it wires the exclusions editor the Exclude action opens")
 	assert.Contains(t, body, `<script src="/static/js/workloads.js" defer></script>`)
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 }
@@ -1508,4 +1513,38 @@ func TestWorkloadsPagePreselectsFilters(t *testing.T) {
 	// A namespace the resolver does not know normalizes to All namespaces.
 	w = e.getRaw(t, "/?page=workloads&namespace=ghost")
 	assert.Contains(t, w.Body.String(), `hx-get="/ui/fragments/workloads"`)
+}
+
+// TestWorkloadsListWithoutInventory covers the API endpoint's cold start (nil
+// inventory — main not wired yet): it degrades to an empty [] payload with
+// HTTP 200, the same fail-open rule the UI fragments apply, instead of
+// panicking on the nil informer.
+func TestWorkloadsListWithoutInventory(t *testing.T) {
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/workloads", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"workloads":[]`, "nil inventory must serialize as [] not null")
+}
+
+// TestWorkloadYamlFragmentTruncates covers the drawer's defensive cap: a
+// pathological multi-hundred-KB object renders its head plus a truncation
+// notice (valid YAML comment), not megabytes of markup.
+func TestWorkloadYamlFragmentTruncates(t *testing.T) {
+	e := newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}},
+		},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+			Name: "web", Namespace: "prod",
+			Annotations: map[string]string{"kubetrust.test/huge": strings.Repeat("a", 300*1024)},
+		}, Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+	)
+	w := e.getRaw(t, "/ui/fragments/workload/Deployment/prod/web/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, "truncated at 256 KB")
+	assert.Contains(t, body, "kubectl get -o yaml", "the notice must name where the full content lives")
+	assert.NotContains(t, body, strings.Repeat("a", 300*1024), "the full object must not render")
+	assert.Less(t, len(body), 300*1024, "the drawer body must stay under the rendered cap")
 }

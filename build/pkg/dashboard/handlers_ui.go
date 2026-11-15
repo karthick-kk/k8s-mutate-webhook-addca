@@ -544,6 +544,26 @@ func (s *Server) workloadYAML(ctx context.Context, kind, ns, name string) (strin
 	return string(out), nil
 }
 
+// maxWorkloadYAMLBytes caps the YAML rendered into the drawer: a pathological
+// object (multi-MB annotations, wildcard-grown specs) must not become
+// megabytes of markup. Larger objects render their head plus a truncation
+// notice — the full object stays a kubectl call away.
+const maxWorkloadYAMLBytes = 256 * 1024
+
+// truncateYAML cuts the rendered YAML at the last complete line that fits the
+// cap and appends a YAML comment notice. Cutting after a '\n' byte is always
+// at a rune boundary (UTF-8 continuation bytes never carry 0x0A).
+func truncateYAML(y string) string {
+	if len(y) <= maxWorkloadYAMLBytes {
+		return y
+	}
+	head := y[:maxWorkloadYAMLBytes]
+	if i := strings.LastIndexByte(head, '\n'); i > 0 {
+		head = head[:i+1]
+	}
+	return head + "# … truncated at 256 KB — the live object is larger; use kubectl get -o yaml for the full content.\n"
+}
+
 // yamlErrorText renders the drawer error state's message: always names the
 // object and, where useful, the action that fixes it (guardrail: empty/error
 // states carry the fix).
@@ -580,7 +600,7 @@ func (s *Server) handleWorkloadFragment(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		v.Error = yamlErrorText(kind, ns, name, err)
 	} else {
-		v.YAML = y
+		v.YAML = truncateYAML(y)
 	}
 	renderFragment(w, "workloads", "yaml-drawer", v)
 }
