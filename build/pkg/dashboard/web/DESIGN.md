@@ -264,3 +264,7 @@ styling of these patterns elsewhere.
 13. uPlot for all time series (no second charting lib); every chart has axis
     labels/units and a data-table fallback.
 14. No text in images.
+
+## Amendment (2026-11-15, phase-3 final review)
+
+The table component's reserved checkbox column (bulk-actions reservation) is **deliberately deferred** until a bulk-actions feature exists — shipping an empty checkbox column today is visual noise. When bulk actions land, reintroduce the column per the original spec (§10.1). This amendment is the deliberate decision, not an omission.
