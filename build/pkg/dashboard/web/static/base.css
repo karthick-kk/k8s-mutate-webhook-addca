@@ -459,6 +459,9 @@ body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-1);
+  /* Grid-wrap safety: an unbreakable value (long version/RV strings) must
+     never inflate its track and clip the last card at ~1280px (live QA). */
+  min-width: 0;
 }
 
 .stat-card .icon {
@@ -1216,7 +1219,10 @@ dialog.confirm-dialog::backdrop {
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--color-primary);
-  transition: width var(--dur-base) var(--ease-out);
+  /* The bar is server-rendered at its final size, so animating its growth
+     would only thrash layout (detector finding). Expiry severity colors
+     (warning/critical) still fade via the background animation. */
+  transition: background var(--dur-fast) var(--ease-out);
 }
 
 .cert-bar-fill.bar-warning {
@@ -1277,10 +1283,36 @@ dialog.confirm-dialog::backdrop {
   overflow-y: auto;
 }
 
+/* Filter bar treatment mirrors .wl-filterbar: the bare chip row sat flush
+   under the toolbar and edge-to-edge across the panel — cramped at 1280px
+   (phase-3 live QA). .filter-bar already wraps with an 8px row gap. */
+.ev-filterbar {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
 .ev-filterbar .ev-filter-label {
   color: var(--color-text-muted);
   font-size: var(--text-xs);
   font-weight: 500;
+  white-space: nowrap; /* group labels never clip mid-word (QA: 1280px) */
+}
+
+/* A chip group wraps as one unit: chips keep their line and the whole group
+   moves to the next row beside its label, instead of the label stranding on
+   the previous row (QA: 900px wrap check). */
+.ev-filterbar > [role="group"] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Narrow viewports: tighter chip padding keeps more of a group per row. */
+@media (max-width: 1280px) {
+  .ev-filterbar .chip-filter {
+    padding-inline: var(--space-1);
+  }
 }
 
 /* SSE trigger sink: processes frames, renders nothing (task-3 pattern). */

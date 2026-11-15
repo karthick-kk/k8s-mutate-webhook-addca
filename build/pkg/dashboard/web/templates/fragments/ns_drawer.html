@@ -40,7 +40,10 @@
         {{- end}}
       </ul>
       {{- if not .Exclusions}}
-      <p class="hint">No exclusions — every workload in {{.Name}} is eligible for injection.</p>
+      {{- /* data-ns-empty-hint: dash.js hides this the moment the pending
+             list gains an entry chip and restores it when the list empties
+             again (server renders it only for the empty case). */}}
+      <p class="hint" data-ns-empty-hint>No exclusions — every workload in {{.Name}} is eligible for injection.</p>
       {{- end}}
       {{- if not .ReadOnly}}
       <div class="ns-editor-row">

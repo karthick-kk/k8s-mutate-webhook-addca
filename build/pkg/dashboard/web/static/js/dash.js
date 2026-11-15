@@ -278,7 +278,21 @@
   function captureSavedState(d) {
     savedEntries = currentEntries(d);
     savedPaths = currentPaths(d);
+    syncEmptyHint(d);
     updateSaveState(d);
+  }
+
+  // The server-rendered "No exclusions" hint is only honest while the list
+  // really is empty: hide it the moment any entry chip (pending or existing)
+  // is present, restore it when the last one goes. The hint element itself
+  // exists only when the server saw no exclusions; with server-side entries
+  // it was never rendered, so a no-op there is correct.
+  function syncEmptyHint(d) {
+    var hint = d.querySelector('[data-ns-empty-hint]');
+    if (!hint) {
+      return;
+    }
+    hint.hidden = d.querySelectorAll('li[data-ns-entry]').length > 0;
   }
 
   // Save stays disabled until an editor diverges from the saved state —
@@ -362,6 +376,7 @@
     list.appendChild(li);
     nameIn.value = '';
     nameIn.focus();
+    syncEmptyHint(d);
     updateSaveState(d);
   }
 
@@ -538,6 +553,7 @@
       }
       if (d) {
         clearError(d.querySelector('[data-ns-excl-error]'));
+        syncEmptyHint(d);
         updateSaveState(d);
       }
       return;

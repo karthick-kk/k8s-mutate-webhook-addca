@@ -1134,6 +1134,13 @@ func TestNsDrawerFragment(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `data-ns-name="dev"`)
 	assert.NotContains(t, w.Body.String(), `data-ns-entry="`, "dev must have no exclusion entries")
 	assert.Contains(t, w.Body.String(), "No exclusions")
+	assert.Contains(t, w.Body.String(), `data-ns-empty-hint`,
+		"the empty hint carries the marker dash.js toggles against pending entries")
+
+	// prod (entries configured): the empty hint is not rendered at all — the
+	// marker must not appear either, so dash.js's toggle has nothing to fight.
+	assert.NotContains(t, body, `data-ns-empty-hint`,
+		"the empty hint is server-rendered only for the no-exclusions case")
 }
 
 // TestNsDrawerFragmentReadOnly covers the viewer degrade (template level):
@@ -2063,4 +2070,37 @@ func TestMotionAndColorSchemeTokens(t *testing.T) {
 		"the drawer slide is a CSS transform transition")
 	assert.Contains(t, base, "@media (prefers-reduced-motion: reduce)",
 		"shimmer/spin collapse under reduced motion")
+}
+
+// TestQaPassCssContracts pins the phase-3 live-QA CSS fixes at the asset
+// level: the events filter bar gets the workloads filterbar's breathing room
+// with labels that cannot clip and chips that tighten at narrow widths; the
+// countdown fill must not animate width (layout thrash — detector finding);
+// the settings stat cards cannot have a track inflated by an unbreakable
+// value, which would clip the last card.
+func TestQaPassCssContracts(t *testing.T) {
+	e := newTestEnv(t, false)
+	base := e.getRaw(t, "/static/base.css").Body.String()
+
+	// Events filter bar (QA finding): padding + hairline like .wl-filterbar,
+	// group labels that never clip mid-word, chip groups that wrap as a unit,
+	// and tighter chip padding at narrow widths.
+	assert.Regexp(t, `(?s)\.ev-filterbar \{[^}]*padding: var\(--space-2\) var\(--space-3\)`, base,
+		"the events filter bar matches the workloads filterbar treatment")
+	assert.Regexp(t, `(?s)\.ev-filterbar \.ev-filter-label \{[^}]*white-space: nowrap`, base,
+		"the three group labels must not clip at 1280px")
+	assert.Contains(t, base, `.ev-filterbar > [role="group"]`,
+		"chip groups wrap as a unit instead of squeezing their label")
+	assert.Contains(t, base, "@media (max-width: 1280px)",
+		"chip padding shrinks at narrow widths")
+
+	// Countdown fill (QA finding): the bar is server-rendered at its final
+	// width — animating width only layout-thrashes (detector: layout-transition).
+	assert.NotContains(t, base, "transition: width",
+		"no width animation on the countdown fill (or anywhere else)")
+
+	// Settings stat cards (QA finding): an unbreakable value must never
+	// inflate its grid track and clip the last card.
+	assert.Regexp(t, `(?s)\.stat-card \{[^}]*min-width: 0`, base,
+		"stat-card tracks stay at their fr share regardless of content")
 }
