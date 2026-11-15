@@ -1089,3 +1089,52 @@ dialog.confirm-dialog::backdrop {
   height: var(--icon-size);
   min-height: 0;
 }
+
+/* ---------- Workloads page (task 5) ---------- */
+
+/* Status legend row: non-interactive color+text chips (guardrail 6). */
+.wl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.wl-legend .chip {
+  cursor: default;
+}
+
+/* Filter bar row between the legend and the table. */
+.wl-filterbar {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Kind cell: sprite icon + kind label. */
+.wl-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.wl-kind .icon {
+  color: var(--color-text-muted);
+}
+
+/* Text search keeps a compact, operator-density width in the filter bar. */
+.wl-search {
+  flex: 0 1 16ch;
+  min-width: 12ch;
+}
+
+/* YAML viewer: monospace pre (reserved for YAML content), scrolling inside
+   the drawer body — no layout shift while the content lands. */
+.yaml-pre {
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}

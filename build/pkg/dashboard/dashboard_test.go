@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/bundle"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard/web"
@@ -685,6 +687,10 @@ func TestStaticAssetsServed(t *testing.T) {
 		"/static/tokens.css",
 		"/static/base.css",
 		"/static/icons/icons.svg",
+		"/static/js/dash.js",
+		"/static/js/overview.js",
+		"/static/js/namespaces.js",
+		"/static/js/workloads.js",
 	} {
 		w := e.getRaw(t, path)
 		require.Equal(t, http.StatusOK, w.Code, "%s must be served", path)
@@ -841,7 +847,7 @@ func TestOverviewPageRenders(t *testing.T) {
 
 	// Pages without a template file yet still serve the placeholder (the
 	// per-page template sets must not break them).
-	w = e.getRaw(t, "/?page=workloads")
+	w = e.getRaw(t, "/?page=bundle")
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "UI pages arrive in later tasks.")
 }
@@ -1176,4 +1182,330 @@ func TestNamespacesPageRenders(t *testing.T) {
 	assert.Contains(t, body, `id="ns-refresh"`)
 	assert.Contains(t, body, `<script src="/static/js/namespaces.js" defer></script>`)
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
+}
+
+// --- Task 5: workloads page, rows fragment + YAML drawer ---
+
+// wlEnv seeds the workloads data set: enabled "prod" with a protected
+// Deployment "web" (created 2h ago), a missing Job "sync", an excluded
+// DaemonSet "agent" (via the namespace exclusions annotation), and enabled
+// "staging" with a missing Deployment "web2" — the row fragment fixtures.
+// Objects without an explicit CreationTimestamp exercise the zero-time age.
+func wlEnv(t *testing.T) *testEnv {
+	t.Helper()
+	return newTestEnv(t, false,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+			Name:        "prod",
+			Labels:      map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},
+			Annotations: map[string]string{nsconfig.AnnotExclusions: "DaemonSet/agent"},
+		}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "staging",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+			Name: "web", Namespace: "prod",
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-2 * time.Hour)),
+		}, Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "sync", Namespace: "prod"},
+			Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "prod"},
+			Spec: appsv1.DaemonSetSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web2", Namespace: "staging"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{}}}},
+	)
+}
+
+// rowNames extracts the data-wl-name attribute of every row in order — the
+// inventory's (namespace, kind, name) sort, served as-is by the fragment.
+func rowNames(t *testing.T, body string) []string {
+	t.Helper()
+	re := regexp.MustCompile(`data-wl-name="([^"]+)"`)
+	matches := re.FindAllStringSubmatch(body, -1)
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// TestWorkloadRowsFragment covers GET /ui/fragments/workloads (task brief
+// step 2): the tbody content proxying the /api/workloads filters through the
+// same filterWorkloads helper, status chips with text labels, server-computed
+// ages, and the kind-gated row actions.
+func TestWorkloadRowsFragment(t *testing.T) {
+	e := wlEnv(t)
+
+	w := e.getRaw(t, "/ui/fragments/workloads")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Swapped content only: the tbody (and its poll wiring) stays on the page.
+	assert.NotContains(t, body, `id="wl-rows"`)
+	assert.NotContains(t, body, `hx-get="/ui/fragments/workloads`)
+
+	// Every workload, in inventory order (namespace, kind, name).
+	assert.Equal(t, []string{"agent", "web", "sync", "web2"}, rowNames(t, body))
+
+	// Status chips pair the reserved color with a text label (guardrail 6).
+	assert.Contains(t, body, `<span class="chip chip-success">Protected</span>`)
+	assert.Contains(t, body, `<span class="chip chip-danger">Missing</span>`)
+	assert.Contains(t, body, `<span class="chip chip-neutral">Excluded</span>`)
+
+	// Age renders from the creation timestamp (2h-old deployment); objects
+	// without one degrade to an em dash rather than a nonsensical number.
+	assert.Regexp(t, `(?s)data-wl-name="web".*?<td class="num">2h</td>`, body)
+	assert.Regexp(t, `(?s)data-wl-name="sync".*?<td class="num">—</td>`, body)
+
+	// Restart rollout: kind-gated. The Deployment row posts to the pinned API
+	// endpoint with the exact confirm sentence naming kind, name and
+	// namespace; the Job row renders a disabled button with the tooltip.
+	assert.Contains(t, body, `hx-post="/api/workloads/Deployment/prod/web/restart"`)
+	assert.Contains(t, body, `hx-confirm="Restart rollout of Deployment web in prod? Pods will be replaced."`)
+	assert.NotContains(t, body, `hx-post="/api/workloads/Job/`)
+	assert.Regexp(t, `(?s)data-wl-name="sync".*?<button type="button" class="icon-btn" disabled[^>]*title="Restart is available for Deployment, StatefulSet and DaemonSet"`, body)
+
+	// Exclude opens the shared namespace drawer (task 4) for the row's
+	// namespace; YAML fetches the per-workload yaml fragment.
+	assert.Contains(t, body, `hx-get="/ui/fragments/namespaces/prod/drawer"`)
+	assert.Contains(t, body, `hx-get="/ui/fragments/workload/Deployment/prod/web/yaml"`)
+
+	// Filter passthrough: the fragment endpoint applies the same filter matrix
+	// as /api/workloads (the filter bar's params are proxied server-side).
+	assert.Equal(t, []string{"web", "web2"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?kind=Deployment").Body.String()))
+	assert.Equal(t, []string{"web", "web2"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?kind=deployment").Body.String()))
+	assert.Equal(t, []string{"sync", "web2"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?status=missing").Body.String()))
+	assert.Equal(t, []string{"agent"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?kind=DaemonSet&namespace=prod").Body.String()))
+	assert.Equal(t, []string{"web", "web2"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?q=web").Body.String()))
+	assert.Equal(t, []string{"agent", "web", "web2"}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?q=e").Body.String()))
+	assert.Equal(t, []string{}, rowNames(t, e.getRaw(t, "/ui/fragments/workloads?status=Bogus").Body.String()),
+		"invalid status must yield an empty result set, never an error status")
+}
+
+// TestWorkloadRowsFragmentEmpty covers the table's empty state (guardrail 7):
+// no workloads at all (or none matching the filters) renders the empty state
+// with the action that fixes it. A nil inventory (cold start) degrades to the
+// same state instead of panicking.
+func TestWorkloadRowsFragmentEmpty(t *testing.T) {
+	e := newTestEnv(t, false)
+	w := e.getRaw(t, "/ui/fragments/workloads")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `colspan="6"`)
+	assert.Contains(t, body, "No workloads match")
+	assert.Contains(t, body, "kubetrust=enabled", "empty state must name the action that fixes it")
+
+	srv := New(Deps{Stats: stats.NewEngine(10)})
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/fragments/workloads", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "No workloads match")
+}
+
+// TestWorkloadRowsFragmentReadOnly covers readOnly hiding (template level):
+// restart and exclude are not rendered at all; the YAML viewer stays
+// available (it is a read).
+func TestWorkloadRowsFragmentReadOnly(t *testing.T) {
+	e := newTestEnv(t, true,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "prod",
+			Labels: map[string]string{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled}},
+		},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "prod"},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: trustBundlePodSpec()}}},
+	)
+	w := e.getRaw(t, "/ui/fragments/workloads")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `data-wl-name="web"`)
+	assert.NotContains(t, body, "hx-post=", "restart must be hidden server-side in read-only mode")
+	assert.NotContains(t, body, "data-wl-restart")
+	assert.NotContains(t, body, "data-wl-exclude")
+	assert.Contains(t, body, `hx-get="/ui/fragments/workload/Deployment/prod/web/yaml"`,
+		"the YAML viewer stays reachable in read-only mode")
+}
+
+// TestWorkloadYamlFragment covers GET /ui/fragments/workload/{kind}/{ns}/{name}/yaml
+// (task brief step 1): the drawer fragment with the live object's YAML
+// (server-side typed Get + sigs.k8s.io/yaml), NotFound and unknown-kind
+// rendering the drawer's error state (HTTP 200 so htmx swaps it), and
+// malformed paths answering the JSON error contract.
+func TestWorkloadYamlFragment(t *testing.T) {
+	e := wlEnv(t)
+
+	w := e.getRaw(t, "/ui/fragments/workload/Deployment/prod/web/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	body := w.Body.String()
+
+	// Drawer chrome: dialog semantics, title naming the object, close control.
+	assert.Contains(t, body, `role="dialog"`)
+	assert.Contains(t, body, `aria-labelledby="wl-yaml-title"`)
+	assert.Contains(t, body, `Deployment web</h2>`)
+	assert.Contains(t, body, `namespace/prod`)
+	assert.Contains(t, body, `aria-label="Close"`)
+	assert.Contains(t, body, `data-wl-drawer-close`)
+
+	// The live object's YAML in the monospace pre (guardrail 3).
+	assert.Contains(t, body, `<pre class="mono yaml-pre" data-wl-yaml>`)
+	assert.Contains(t, body, "apiVersion: apps/v1")
+	assert.Contains(t, body, "kind: Deployment")
+	assert.Contains(t, body, "name: web")
+	assert.Contains(t, body, "namespace: prod")
+
+	// Other tracked kinds resolve through their typed clients.
+	w = e.getRaw(t, "/ui/fragments/workload/Job/prod/sync/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "kind: Job")
+
+	// NotFound → drawer error state (200 so the htmx swap lands in the open
+	// drawer): names the missing object and the action that fixes it.
+	w = e.getRaw(t, "/ui/fragments/workload/Deployment/prod/ghost/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	body = w.Body.String()
+	assert.Contains(t, body, `data-wl-yaml-error`)
+	assert.Contains(t, body, "Deployment prod/ghost not found")
+	assert.Contains(t, body, "Refresh the workloads list")
+	assert.Contains(t, body, `data-wl-yaml-retry`)
+	assert.NotContains(t, body, "apiVersion:", "the error state must not render a partial YAML")
+
+	// Untracked kind → the same drawer error state, naming the tracked kinds.
+	w = e.getRaw(t, "/ui/fragments/workload/Pod/prod/web/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	body = w.Body.String()
+	assert.Contains(t, body, `data-wl-yaml-error`)
+	assert.Contains(t, body, "Deployment, StatefulSet, DaemonSet, Job and CronJob")
+
+	// Malformed paths answer the JSON error contract (404).
+	w = e.getRaw(t, "/ui/fragments/workload/Deployment/prod")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), `"error"`)
+	w = e.getRaw(t, "/ui/fragments/workload/Deployment/prod/web/nope")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), `"error"`)
+
+	// The fragment is a read: other methods answer 405 with Allow.
+	w = httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/ui/fragments/workload/Deployment/prod/web/yaml", nil))
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	assert.Equal(t, "GET", w.Header().Get("Allow"))
+}
+
+// TestWorkloadYamlFragmentUpstreamError covers the non-NotFound Get failure:
+// the drawer's error state surfaces the actionable message instead of a 500
+// (fail-open read rule — the fragment endpoint never errors at the HTTP
+// level once the path parses).
+func TestWorkloadYamlFragmentUpstreamError(t *testing.T) {
+	e := wlEnv(t)
+	e.cl.PrependReactor("get", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("etcd is down")
+	})
+	w := e.getRaw(t, "/ui/fragments/workload/Deployment/prod/web/yaml")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `data-wl-yaml-error`)
+	assert.Contains(t, body, "Could not load Deployment prod/web")
+	assert.Contains(t, body, "etcd is down")
+}
+
+// TestWorkloadsPageRenders covers GET /?page=workloads (task brief step 3):
+// the filter bar (kind/namespace/status/search), the status legend row, the
+// table shell in its loading state, and the page chrome (toast stack, confirm
+// dialog, drawer root, page scripts).
+func TestWorkloadsPageRenders(t *testing.T) {
+	e := wlEnv(t)
+	w := e.getRaw(t, "/?page=workloads")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+
+	// Loading state: skeleton rows server-rendered at first paint; rows load
+	// via the fragment, not inline.
+	assert.Contains(t, body, `id="wl-rows"`)
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads"`)
+	assert.Contains(t, body, `hx-trigger="load, wl-refresh from:body"`)
+	assert.Contains(t, body, `class="skeleton`)
+	assert.NotContains(t, body, `data-wl-name=`, "rows load via the fragment, not inline")
+
+	// Filter bar: kind dropdown with All + the five tracked kinds, namespace
+	// dropdown from /api/namespaces, status filter chips, text search.
+	assert.Contains(t, body, `id="wl-kind"`)
+	assert.Contains(t, body, `<option value="">All kinds</option>`)
+	for _, kind := range []string{"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"} {
+		assert.Contains(t, body, "<option value=\""+kind+"\">"+kind+"</option>", "kind dropdown missing %s", kind)
+	}
+	assert.Contains(t, body, `id="wl-ns"`)
+	assert.Contains(t, body, `<option value="">All namespaces</option>`)
+	assert.Contains(t, body, `<option value="prod">prod</option>`)
+	assert.Contains(t, body, `<option value="staging">staging</option>`)
+	for _, status := range []string{"protected", "missing", "excluded"} {
+		assert.Contains(t, body, `data-wl-status="`+status+`"`, "status chip %s missing", status)
+	}
+	assert.Contains(t, body, `id="wl-search"`)
+
+	// Status legend row atop the table (color + text chips per tokens).
+	assert.Contains(t, body, `aria-label="Status legend"`)
+	assert.Contains(t, body, `<span class="chip chip-success" role="listitem">Protected</span>`)
+	assert.Contains(t, body, `<span class="chip chip-danger" role="listitem">Missing</span>`)
+	assert.Contains(t, body, `<span class="chip chip-neutral" role="listitem">Excluded</span>`)
+
+	// Async feedback + destructive-confirm components (page chrome).
+	assert.Contains(t, body, `id="drawer-root"`)
+	assert.Contains(t, body, `id="toast-stack"`)
+	assert.Contains(t, body, `aria-live="polite"`)
+	assert.Contains(t, body, `id="confirm-dialog"`)
+	assert.Contains(t, body, `id="wl-refresh"`)
+
+	// Page scripts: shared dash.js helpers, then the page script.
+	assert.Contains(t, body, `<script src="/static/js/dash.js" defer></script>`)
+	assert.Contains(t, body, `<script src="/static/js/workloads.js" defer></script>`)
+	assert.NotContains(t, body, "UI pages arrive in later tasks.")
+}
+
+// TestWorkloadsPagePreselectsFilters covers the URL-param preselection (the
+// overview drift card deep-links here with ?status=Missing&namespace=…): the
+// filter bar renders the preselected state server-side and the first rows
+// fetch carries the same filters. Unrecognized kind/status values normalize
+// to "no filter" so the controls always show the state the query uses.
+func TestWorkloadsPagePreselectsFilters(t *testing.T) {
+	e := wlEnv(t)
+
+	w := e.getRaw(t, "/?page=workloads&status=Missing&namespace=prod")
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads?namespace=prod&amp;status=missing"`)
+	assert.Regexp(t, `data-wl-status="missing"[^>]*aria-pressed="true"`, body)
+	assert.NotRegexp(t, `data-wl-status="protected"[^>]*aria-pressed="true"`, body)
+	assert.NotRegexp(t, `data-wl-status="excluded"[^>]*aria-pressed="true"`, body)
+	assert.Contains(t, body, `<option value="prod" selected>prod</option>`)
+	assert.NotContains(t, body, `<option value="staging" selected`)
+
+	// Status-only deep link (the drift card's actual href shape).
+	w = e.getRaw(t, "/?page=workloads&status=Missing")
+	body = w.Body.String()
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads?status=missing"`)
+	assert.Regexp(t, `data-wl-status="missing"[^>]*aria-pressed="true"`, body)
+
+	// Kind deep link: case-insensitive, canonicalized to the dropdown's value.
+	w = e.getRaw(t, "/?page=workloads&kind=deployment")
+	body = w.Body.String()
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads?kind=Deployment"`)
+	assert.Contains(t, body, `<option value="Deployment" selected>Deployment</option>`)
+
+	// Text search deep link: value passthrough into the input and the query.
+	w = e.getRaw(t, "/?page=workloads&q=web")
+	body = w.Body.String()
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads?q=web"`)
+	assert.Regexp(t, `id="wl-search"[^>]*value="web"`, body)
+
+	// Unrecognized values normalize to no filter: the controls render their
+	// defaults and the rows query carries nothing.
+	w = e.getRaw(t, "/?page=workloads&kind=Bogus&status=Bogus")
+	body = w.Body.String()
+	assert.Contains(t, body, `hx-get="/ui/fragments/workloads"`)
+	assert.NotContains(t, body, `aria-pressed="true"`)
+	assert.NotContains(t, body, `<option value="Deployment" selected`)
+
+	// A namespace the resolver does not know normalizes to All namespaces.
+	w = e.getRaw(t, "/?page=workloads&namespace=ghost")
+	assert.Contains(t, w.Body.String(), `hx-get="/ui/fragments/workloads"`)
 }

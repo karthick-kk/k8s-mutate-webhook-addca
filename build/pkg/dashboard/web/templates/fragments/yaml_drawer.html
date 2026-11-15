@@ -1,0 +1,38 @@
+{{- /* YAML viewer drawer fragment (task 5): the live workload object,
+       fetched server-side through the dashboard's typed client and rendered
+       with sigs.k8s.io/yaml into the shared right-side drawer (DESIGN.md
+       drawer: Esc + backdrop close, focus trapped by workloads.js via
+       dash.js). A failed Get (deleted workload, upstream error, untracked
+       kind) renders the drawer's error state with a Retry — the fragment
+       answers 200 so the htmx swap lands in the open drawer. */}}
+
+{{define "yaml-drawer"}}
+<div class="drawer-backdrop" data-wl-drawer-backdrop></div>
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="wl-yaml-title" tabindex="-1">
+  <header class="drawer-header">
+    <h2 class="panel-title" id="wl-yaml-title">{{.Kind}} {{.Name}}</h2>
+    <span class="stat-delta">namespace/{{.Namespace}}</span>
+    <button type="button" class="icon-btn" data-wl-drawer-close aria-label="Close">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-close"></use></svg>
+    </button>
+  </header>
+  <div class="drawer-body">
+    {{- if .Error}}
+    <div class="empty-state" data-wl-yaml-error role="alert">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-warning"></use></svg>
+      <p>{{.Error}}</p>
+      <button type="button" class="btn btn-secondary" data-wl-yaml-retry
+              hx-get="{{.YamlURL}}" hx-target="#drawer-root" hx-swap="innerHTML"
+              hx-disabled-elt="this">Retry</button>
+    </div>
+    {{- else}}
+    {{- /* Monospace is reserved for YAML content (guardrail 3); the pre
+           scrolls inside the drawer body — no layout shift on load. */}}
+    <pre class="mono yaml-pre" data-wl-yaml>{{.YAML}}</pre>
+    {{- end}}
+  </div>
+  <footer class="drawer-footer">
+    <button type="button" class="btn btn-secondary" data-wl-drawer-close>Close</button>
+  </footer>
+</aside>
+{{end}}

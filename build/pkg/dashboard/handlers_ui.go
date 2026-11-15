@@ -1,17 +1,30 @@
 // handlers_ui.go serves the server-rendered UI beyond the shell: the overview
-// page's polled summary fragment (task 3) and the namespaces page's table
-// fragments (task 4: rows, row toggle, per-namespace drawer). Page handlers
-// stay in dashboard.go; write handlers live in handlers_write.go, reads in
-// handlers_read.go.
+// page's polled summary fragment (task 3), the namespaces page's table
+// fragments (task 4: rows, row toggle, per-namespace drawer) and the
+// workloads page's fragments (task 5: filtered rows, YAML drawer). Page
+// handlers stay in dashboard.go; write handlers live in handlers_write.go,
+// reads in handlers_read.go.
 package dashboard
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"sort"
 	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/yaml"
 
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/dashboard/web"
+	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/inventory"
 	"github.com/karthick-kk/k8s-mutate-webhook-addca/pkg/nsconfig"
 )
 
@@ -189,18 +202,25 @@ func nsDrawerViewFor(e namespaceEntry, readOnly bool) nsDrawerView {
 	}
 }
 
-// renderNsFragment executes a namespaces-page fragment define with the shared
-// headers the htmx swaps expect (fresh every response — no-store).
-func renderNsFragment(w http.ResponseWriter, define string, data any) {
-	tpl, ok := web.Page("namespaces")
+// renderFragment executes a page template set's fragment define with the
+// shared headers the htmx swaps expect (fresh every response — no-store).
+// Fragment defines live under templates/fragments/ and are parsed into every
+// page's set, so any page set can render any fragment.
+func renderFragment(w http.ResponseWriter, page, define string, data any) {
+	tpl, ok := web.Page(page)
 	if !ok {
-		// Unreachable while namespaces.html exists; guarded for template-set changes.
-		writeError(w, http.StatusInternalServerError, "namespaces template missing")
+		// Unreachable while the page template exists; guarded for template-set changes.
+		writeError(w, http.StatusInternalServerError, page+" template missing")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = tpl.ExecuteTemplate(w, define, data)
+}
+
+// renderNsFragment executes a namespaces-page fragment define.
+func renderNsFragment(w http.ResponseWriter, define string, data any) {
+	renderFragment(w, "namespaces", define, data)
 }
 
 // handleNsRowsFragment serves the namespaces table's tbody content: one row
@@ -275,4 +295,292 @@ func (s *Server) handleNsDrawerFragment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	renderNsFragment(w, "ns-drawer", nsDrawerViewFor(entry, s.deps.ReadOnly))
+}
+
+// --- Workloads page (task 5) ---
+
+// workloadKinds lists the five workload kinds the inventory tracks, in the
+// filter dropdown's order.
+var workloadKinds = []string{"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
+
+// restartableKinds are the app/v1 controllers that own pod templates — the
+// only kinds a rollout restart applies to (spec §10.2).
+var restartableKinds = map[string]bool{
+	"Deployment":  true,
+	"StatefulSet": true,
+	"DaemonSet":   true,
+}
+
+// canonicalWorkloadKind maps a filter value to the dropdown's canonical kind
+// spelling (the endpoints are case-insensitive; the controls must show the
+// state the query uses). Unrecognized values mean "no filter".
+func canonicalWorkloadKind(v string) string {
+	for _, k := range workloadKinds {
+		if strings.EqualFold(k, v) {
+			return k
+		}
+	}
+	return ""
+}
+
+// workloadStatusChip maps a workload status to its reserved semantic chip
+// variant (DESIGN.md usage rules: green = protected, red = missing, gray =
+// excluded). Unknown statuses stay neutral — never invent a semantic.
+func workloadStatusChip(st inventory.Status) string {
+	switch st {
+	case inventory.StatusProtected:
+		return "chip-success"
+	case inventory.StatusMissing:
+		return "chip-danger"
+	default: // excluded, anything new
+		return "chip-neutral"
+	}
+}
+
+// workloadRowView is the render model for one workloads-table row. Chip
+// variant, confirm sentence, tooltip and action URLs are precomputed here so
+// the template needs no helper funcs (task-3/4 pattern).
+type workloadRowView struct {
+	Kind        string
+	Name        string
+	Namespace   string
+	Status      string
+	StatusChip  string
+	Age         string
+	Restartable bool
+	Tooltip     string
+	ConfirmText string
+	RestartPath string
+	ExcludePath string
+	YamlPath    string
+	ReadOnly    bool
+}
+
+// workloadRowViews maps a filtered inventory snapshot to the table's render
+// model. ReadOnly hides the restart/exclude actions server-side (template
+// level); the YAML viewer is a read and stays.
+func workloadRowViews(wls []inventory.Workload, readOnly bool, now time.Time) []workloadRowView {
+	out := make([]workloadRowView, 0, len(wls))
+	for _, wl := range wls {
+		v := workloadRowView{
+			Kind:        wl.Kind,
+			Name:        wl.Name,
+			Namespace:   wl.Namespace,
+			Status:      string(wl.Status),
+			StatusChip:  workloadStatusChip(wl.Status),
+			Age:         ageString(wl.Created, now),
+			Restartable: restartableKinds[wl.Kind],
+			ReadOnly:    readOnly,
+			ExcludePath: "/ui/fragments/namespaces/" + wl.Namespace + "/drawer",
+			YamlPath:    "/ui/fragments/workload/" + wl.Kind + "/" + wl.Namespace + "/" + wl.Name + "/yaml",
+		}
+		if v.Restartable {
+			v.RestartPath = "/api/workloads/" + wl.Kind + "/" + wl.Namespace + "/" + wl.Name + "/restart"
+			v.ConfirmText = fmt.Sprintf(
+				"Restart rollout of %s %s in %s? Pods will be replaced.",
+				wl.Kind, wl.Name, wl.Namespace)
+		} else {
+			v.Tooltip = "Restart is available for Deployment, StatefulSet and DaemonSet"
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// ageString renders a kubectl-style age ("40s", "5m", "3h", "12d") from the
+// workload's creation time. A zero timestamp (unset field) renders as an em
+// dash rather than a nonsensical number; a future one clamps to 0s.
+func ageString(t, now time.Time) string {
+	if t.IsZero() {
+		return "—"
+	}
+	d := now.Sub(t)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
+// handleWorkloadRowsFragment serves the workloads table's tbody content: the
+// /api/workloads snapshot narrowed by the same query filters through the same
+// filterWorkloads helper (the filter bar's params are proxied server-side, so
+// the UI never duplicates the filter logic). The page renders skeleton rows
+// and fetches this fragment via hx-trigger="load", giving the table its
+// loading/empty/populated states (guardrail 7).
+func (s *Server) handleWorkloadRowsFragment(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	var wls []inventory.Workload
+	if s.deps.Inventory != nil {
+		wls = filterWorkloads(s.deps.Inventory.Workloads(),
+			query.Get("kind"), query.Get("namespace"), query.Get("status"), query.Get("q"))
+	}
+	renderFragment(w, "workloads", "workload-rows",
+		workloadRowViews(wls, s.deps.ReadOnly, time.Now()))
+}
+
+// workloadPageData is the Workloads page's server-rendered filter state: the
+// URL params (?status=Missing&namespace=… — the overview drift card
+// deep-links here) preselect the filter bar and bake into the first rows
+// fetch. Unrecognized kind/status values — and namespaces the resolver does
+// not know — normalize to "no filter" so the controls always show the state
+// the rows query actually uses.
+type workloadPageData struct {
+	Kind       string
+	Namespace  string
+	Status     string
+	Q          string
+	RowsURL    string
+	Namespaces []string
+}
+
+// workloadsPageData builds the page's filter model from the URL params.
+func (s *Server) workloadsPageData(query url.Values) *workloadPageData {
+	d := &workloadPageData{
+		Kind:      canonicalWorkloadKind(query.Get("kind")),
+		Namespace: query.Get("namespace"),
+		Status:    strings.ToLower(query.Get("status")),
+		Q:         query.Get("q"),
+	}
+	if _, ok := statusFilters[d.Status]; !ok {
+		d.Status = "" // unknown status chip states mean "no filter"
+	}
+	for _, e := range s.namespaceEntries() {
+		d.Namespaces = append(d.Namespaces, e.Name)
+	}
+	if d.Namespace != "" && !slices.Contains(d.Namespaces, d.Namespace) {
+		d.Namespace = "" // ghost namespace: the dropdown stays honest (All)
+	}
+	vals := url.Values{}
+	if d.Kind != "" {
+		vals.Set("kind", d.Kind)
+	}
+	if d.Namespace != "" {
+		vals.Set("namespace", d.Namespace)
+	}
+	if d.Status != "" {
+		vals.Set("status", d.Status)
+	}
+	if d.Q != "" {
+		vals.Set("q", d.Q)
+	}
+	d.RowsURL = "/ui/fragments/workloads"
+	if len(vals) > 0 {
+		d.RowsURL += "?" + vals.Encode()
+	}
+	return d
+}
+
+// --- Workload YAML drawer (task 5 step 1) ---
+
+// errUnknownWorkloadKind marks a kind outside the five the inventory tracks.
+var errUnknownWorkloadKind = errors.New("unknown workload kind")
+
+// yamlDrawerView is the render model for the YAML viewer drawer; Error
+// non-empty switches the drawer into its error state (NotFound and every
+// other Get failure render the drawer, never an HTTP error — the htmx swap
+// must land for the operator to see what happened).
+type yamlDrawerView struct {
+	Kind      string
+	Name      string
+	Namespace string
+	YAML      string
+	Error     string
+	YamlURL   string
+}
+
+// workloadAPIVersions maps a tracked kind to the group-version its typed
+// client reads — typed Get responses carry no TypeMeta, so the drawer's YAML
+// is stamped with the kind's GVK the way kubectl -o yaml renders it.
+var workloadAPIVersions = map[string]string{
+	"Deployment":  "apps/v1",
+	"StatefulSet": "apps/v1",
+	"DaemonSet":   "apps/v1",
+	"Job":         "batch/v1",
+	"CronJob":     "batch/v1",
+}
+
+// workloadYAML fetches the live object through the typed client for its kind
+// and renders it as YAML (sigs.k8s.io/yaml — already an apimachinery
+// transitive dep). Server-side only: the dashboard's service account may read
+// objects the browser client cannot.
+func (s *Server) workloadYAML(ctx context.Context, kind, ns, name string) (string, error) {
+	if s.deps.Client == nil {
+		return "", errors.New("dashboard has no cluster client")
+	}
+	var obj runtime.Object
+	var err error
+	switch kind {
+	case "Deployment":
+		obj, err = s.deps.Client.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
+	case "StatefulSet":
+		obj, err = s.deps.Client.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
+	case "DaemonSet":
+		obj, err = s.deps.Client.AppsV1().DaemonSets(ns).Get(ctx, name, metav1.GetOptions{})
+	case "Job":
+		obj, err = s.deps.Client.BatchV1().Jobs(ns).Get(ctx, name, metav1.GetOptions{})
+	case "CronJob":
+		obj, err = s.deps.Client.BatchV1().CronJobs(ns).Get(ctx, name, metav1.GetOptions{})
+	default:
+		return "", errUnknownWorkloadKind
+	}
+	if err != nil {
+		return "", err
+	}
+	obj.GetObjectKind().SetGroupVersionKind(
+		schema.FromAPIVersionAndKind(workloadAPIVersions[kind], kind))
+	out, err := yaml.Marshal(obj)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// yamlErrorText renders the drawer error state's message: always names the
+// object and, where useful, the action that fixes it (guardrail: empty/error
+// states carry the fix).
+func yamlErrorText(kind, ns, name string, err error) string {
+	if errors.Is(err, errUnknownWorkloadKind) {
+		return fmt.Sprintf("%s is not a workload kind the dashboard tracks — YAML is available for Deployment, StatefulSet, DaemonSet, Job and CronJob.", kind)
+	}
+	if apierrors.IsNotFound(err) {
+		return fmt.Sprintf("%s %s/%s not found — it may have been deleted. Refresh the workloads list.", kind, ns, name)
+	}
+	return fmt.Sprintf("Could not load %s %s/%s — %v.", kind, ns, name, err)
+}
+
+// handleWorkloadFragment dispatches /ui/fragments/workload/{kind}/{ns}/{name}/{action};
+// yaml is the only action (GET, a plain read of the live object).
+func (s *Server) handleWorkloadFragment(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/ui/fragments/workload/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 4 || parts[3] != "yaml" || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		writeError(w, http.StatusNotFound, "unknown workload fragment")
+		return
+	}
+	if !requireMethod(w, r, http.MethodGet) {
+		return
+	}
+	kind, ns, name := parts[0], parts[1], parts[2]
+	v := yamlDrawerView{
+		Kind:      kind,
+		Name:      name,
+		Namespace: ns,
+		YamlURL:   "/ui/fragments/workload/" + kind + "/" + ns + "/" + name + "/yaml",
+	}
+	y, err := s.workloadYAML(r.Context(), kind, ns, name)
+	if err != nil {
+		v.Error = yamlErrorText(kind, ns, name, err)
+	} else {
+		v.YAML = y
+	}
+	renderFragment(w, "workloads", "yaml-drawer", v)
 }

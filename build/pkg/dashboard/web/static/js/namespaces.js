@@ -3,8 +3,9 @@
  * rows fragment (error retry, refresh), the row-toggle confirm dialog and
  * feedback toasts, and the per-namespace drawer (open/close/focus trap) with
  * its two editors (exclusions, mount paths) and dirty-tracked save.
- * Trivial by design, same style as overview.js: read DOM/fetch state, write
- * text content and classes — el() + textContent, never innerHTML.
+ * Shared toasts/drawer/confirm helpers live in dash.js (task 5). Trivial by
+ * design, same style as overview.js: read DOM/fetch state, write text
+ * content and classes — el() + textContent, never innerHTML.
  */
 (function () {
   'use strict';
@@ -14,145 +15,14 @@
   // "*" is rejected here by design (the pinned UI regex requires a name).
   var ENTRY_RE = /^(Pod|Job|CronJob|Deployment|StatefulSet|DaemonSet)\/[A-Za-z0-9][A-Za-z0-9-]*(\*)?$/;
 
-  var TOAST_SUCCESS_MS = 5000; // DESIGN.md toast: success auto-dismisses…
-  var TOAST_CLOSE_MS = 200;    // …matching --dur-base for the closing fade
-  var DRAWER_CLOSE_MS = 220;   // just over --dur-base: slide-out, then unmount
-
   // Saved editor state for the open drawer (dirty tracking for the Save
   // button) — reset every time a drawer opens.
   var savedEntries = [];
   var savedPaths = [];
-  var drawerOpener = null;   // element to restore focus to on close
-  var drawerCloseTimer = null;
   var saving = false;
-
-  var dlg = null; // native <dialog> used for every hx-confirm on this page
-  var pendingIssue = null;
 
   function $(id) {
     return document.getElementById(id);
-  }
-
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) {
-      n.className = cls;
-    }
-    if (text != null) {
-      n.textContent = text;
-    }
-    return n;
-  }
-
-  // Sprite icons are SVG — needs the SVG namespace when built client-side.
-  function iconUse(id) {
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'icon');
-    svg.setAttribute('aria-hidden', 'true');
-    var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', '/static/icons/icons.svg#' + id);
-    svg.appendChild(use);
-    return svg;
-  }
-
-  /* ---------- Toasts (terminal async feedback, DESIGN.md component 6) ---------- */
-
-  // Success auto-dismisses after 5s; errors stay until dismissed and carry
-  // the actionable server message. Announced via the stack's polite live
-  // region plus role=status/alert on the toast itself.
-  function toast(kind, msg) {
-    var stack = $('toast-stack');
-    if (!stack) {
-      return;
-    }
-    var t = el('div', 'toast toast-' + kind);
-    t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    t.appendChild(iconUse(kind === 'error' ? 'i-error' : 'i-check'));
-    t.appendChild(el('span', 'toast-msg', msg));
-    if (kind === 'error') {
-      var b = el('button', 'icon-btn');
-      b.type = 'button';
-      b.setAttribute('aria-label', 'Dismiss');
-      b.appendChild(iconUse('i-close'));
-      b.addEventListener('click', function () {
-        removeToast(t);
-      });
-      t.appendChild(b);
-    } else {
-      setTimeout(function () {
-        removeToast(t);
-      }, TOAST_SUCCESS_MS);
-    }
-    stack.appendChild(t);
-  }
-
-  function removeToast(t) {
-    if (!t || !t.parentNode) {
-      return;
-    }
-    t.classList.add('closing');
-    setTimeout(function () {
-      if (t.parentNode) {
-        t.parentNode.removeChild(t);
-      }
-    }, TOAST_CLOSE_MS);
-  }
-
-  // {"error":"…"} is the dashboard's error contract (API + fragments alike).
-  function serverMessage(xhr) {
-    if (!xhr) {
-      return 'request failed';
-    }
-    try {
-      var out = JSON.parse(xhr.responseText);
-      if (out && out.error) {
-        return out.error;
-      }
-    } catch (e) { /* non-JSON body: fall through to the status */ }
-    return 'request failed with status ' + xhr.status;
-  }
-
-  /* ---------- Confirm dialog (htmx:confirm → native <dialog>) ---------- */
-
-  // hx-confirm is routed here (guardrail 12 bans window.confirm): the
-  // question — which names the affected namespace and protected-workload
-  // count — is shown verbatim, and confirming issues the original request.
-  function initConfirmDialog() {
-    dlg = $('confirm-dialog');
-    if (!dlg) {
-      return;
-    }
-    $('confirm-accept').addEventListener('click', function () {
-      var issue = pendingIssue;
-      pendingIssue = null;
-      dlg.close();
-      if (issue) {
-        issue(true);
-      }
-    });
-    $('confirm-cancel').addEventListener('click', function () {
-      dlg.close(); // close event drops pendingIssue: the request never fires
-    });
-    dlg.addEventListener('close', function () {
-      pendingIssue = null;
-    });
-    document.addEventListener('htmx:confirm', function (e) {
-      var elt = e.detail && e.detail.elt;
-      if (!elt || !elt.hasAttribute('hx-confirm')) {
-        return;
-      }
-      e.preventDefault();
-      var issue = e.detail.issueRequest;
-      if (!dlg.open) {
-        $('confirm-question').textContent = e.detail.question || 'Are you sure?';
-        $('confirm-accept').textContent =
-          (elt.getAttribute('data-confirm-label') || 'Confirm');
-        pendingIssue = issue;
-        dlg.showModal();
-        // Focus the safe action: Enter must never fire the destructive one.
-        $('confirm-cancel').focus();
-      }
-    });
   }
 
   /* ---------- Table states: refresh + error retry ---------- */
@@ -172,12 +42,12 @@
       return;
     }
     tbody.textContent = '';
-    var tr = el('tr');
-    var td = el('td');
+    var tr = document.createElement('tr');
+    var td = dash.el('td');
     td.colSpan = 6;
-    var box = el('div', 'table-error');
-    box.appendChild(el('p', null, 'Could not load namespaces — the dashboard could not reach the cluster API.'));
-    var btn = el('button', 'btn btn-secondary', 'Retry');
+    var box = dash.el('div', 'table-error');
+    box.appendChild(dash.el('p', null, 'Could not load namespaces — the dashboard could not reach the cluster API.'));
+    var btn = dash.el('button', 'btn btn-secondary', 'Retry');
     btn.type = 'button';
     btn.setAttribute('aria-label', 'Retry loading namespaces');
     btn.addEventListener('click', refreshRows);
@@ -196,97 +66,6 @@
     }
     return null;
   }
-
-  /* ---------- Drawer open/close (focus trap, Esc, backdrop) ---------- */
-
-  function openDrawer() {
-    var root = $('drawer-root');
-    if (!root) {
-      return null;
-    }
-    return root.querySelector('.drawer');
-  }
-
-  function slideInDrawer() {
-    if (drawerCloseTimer) {
-      clearTimeout(drawerCloseTimer);
-      drawerCloseTimer = null;
-    }
-    var d = openDrawer();
-    if (!d) {
-      return;
-    }
-    var backdrop = d.parentNode.querySelector('.drawer-backdrop');
-    d.classList.add('open');
-    if (backdrop) {
-      backdrop.classList.add('open');
-    }
-    document.body.style.overflow = 'hidden'; // no page scroll behind the drawer
-    captureSavedState(d);
-    d.focus(); // aside carries tabindex="-1"; labelledby announces the title
-  }
-
-  function closeDrawer() {
-    var d = openDrawer();
-    if (!d) {
-      return;
-    }
-    var backdrop = d.parentNode.querySelector('.drawer-backdrop');
-    d.classList.remove('open');
-    if (backdrop) {
-      backdrop.classList.remove('open');
-    }
-    document.body.style.overflow = '';
-    var opener = drawerOpener;
-    drawerOpener = null;
-    drawerCloseTimer = setTimeout(function () {
-      // Unmount only if nothing re-opened during the slide-out.
-      var root = $('drawer-root');
-      var cur = root && root.querySelector('.drawer');
-      if (cur && !cur.classList.contains('open') && root) {
-        root.textContent = '';
-      }
-    }, DRAWER_CLOSE_MS);
-    if (opener && document.contains(opener)) {
-      opener.focus({ preventScroll: true });
-    }
-  }
-
-  function trapFocus(e, d) {
-    if (e.key !== 'Tab') {
-      return;
-    }
-    var focusables = d.querySelectorAll(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), [href]');
-    if (!focusables.length) {
-      return;
-    }
-    var first = focusables[0];
-    var last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-
-  document.addEventListener('keydown', function (e) {
-    var d = openDrawer();
-    if (!d || !d.classList.contains('open')) {
-      return;
-    }
-    if (dlg && dlg.open) {
-      return; // the confirm dialog traps focus itself while open
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      closeDrawer();
-      return;
-    }
-    trapFocus(e, d);
-  });
 
   /* ---------- Editors: exclusions + mount paths ---------- */
 
@@ -352,11 +131,11 @@
   }
 
   function removeEntryButton(entry) {
-    var b = el('button', 'icon-btn');
+    var b = dash.el('button', 'icon-btn');
     b.type = 'button';
     b.setAttribute('aria-label', 'Remove ' + entry);
     b.setAttribute('data-ns-remove-entry', '');
-    b.appendChild(iconUse('i-close'));
+    b.appendChild(dash.iconUse('i-close'));
     return b;
   }
 
@@ -389,9 +168,9 @@
         return;
       }
     }
-    var li = el('li', 'ns-entry-item');
+    var li = dash.el('li', 'ns-entry-item');
     li.setAttribute('data-ns-entry', entry);
-    li.appendChild(el('span', 'mono', entry));
+    li.appendChild(dash.el('span', 'mono', entry));
     li.appendChild(removeEntryButton(entry));
     var list = d.querySelector('.ns-entry-list[aria-label="Configured exclusions"]');
     if (!list) {
@@ -404,16 +183,16 @@
   }
 
   function mountRowEl(path, subPath) {
-    var li = el('li', 'ns-mount-row');
+    var li = dash.el('li', 'ns-mount-row');
     li.setAttribute('data-ns-mount-row', '');
-    var mp = el('input', 'input ns-mount-path');
+    var mp = dash.el('input', 'input ns-mount-path');
     mp.type = 'text';
     mp.setAttribute('data-ns-mount-path', '');
     mp.setAttribute('aria-label', 'Mount path');
     mp.setAttribute('spellcheck', 'false');
     mp.setAttribute('autocomplete', 'off');
     mp.value = path;
-    var sp = el('input', 'input ns-mount-sub');
+    var sp = dash.el('input', 'input ns-mount-sub');
     sp.type = 'text';
     sp.setAttribute('data-ns-sub-path', '');
     sp.setAttribute('aria-label', 'SubPath (optional)');
@@ -421,11 +200,11 @@
     sp.setAttribute('spellcheck', 'false');
     sp.setAttribute('autocomplete', 'off');
     sp.value = subPath;
-    var b = el('button', 'icon-btn');
+    var b = dash.el('button', 'icon-btn');
     b.type = 'button';
     b.setAttribute('aria-label', 'Remove ' + (path || 'mount path'));
     b.setAttribute('data-ns-remove-mount', '');
-    b.appendChild(iconUse('i-close'));
+    b.appendChild(dash.iconUse('i-close'));
     li.appendChild(mp);
     li.appendChild(sp);
     li.appendChild(b);
@@ -549,7 +328,7 @@
         savedEntries = entries;
         savedPaths = paths;
         setSaving(d, false);
-        toast('success', 'Settings saved for ' + name + '.');
+        dash.toast('success', 'Settings saved for ' + name + '.');
         refreshRows(); // counts + override indicator on the row behind
         return;
       }
@@ -557,7 +336,7 @@
       putJSON(step.url, step.body).then(next, function (err) {
         setSaving(d, false);
         showError(step.err, err.message);
-        toast('error', 'Could not save ' + step.label + ' for ' + name + ' — ' + err.message);
+        dash.toast('error', 'Could not save ' + step.label + ' for ' + name + ' — ' + err.message);
       });
     })();
   }
@@ -569,9 +348,12 @@
       return;
     }
     document.addEventListener('htmx:afterSwap', function (e) {
-      // Drawer fragment landed: slide it in.
+      // Drawer fragment landed: slide it in, then snapshot the editors.
       if (e.target && e.target.id === 'drawer-root') {
-        slideInDrawer();
+        dash.drawer.slideIn(function (d) {
+          captureSavedState(d);
+          d.focus();
+        });
         return;
       }
       // Row toggle landed: the fresh row is in the DOM — read its (new)
@@ -584,7 +366,7 @@
         var tr = rowByName(name);
         if (tr) {
           var enabled = tr.getAttribute('data-ns-enabled') === 'true';
-          toast('success', 'Injection ' + (enabled ? 'enabled' : 'disabled') + ' for ' + name + '.');
+          dash.toast('success', 'Injection ' + (enabled ? 'enabled' : 'disabled') + ' for ' + name + '.');
           var tog = tr.querySelector('.toggle');
           if (tog) {
             tog.focus({ preventScroll: true });
@@ -599,7 +381,7 @@
         renderRowsError();
         return;
       }
-      toast('error', 'Request failed — ' + serverMessage(detail.xhr));
+      dash.toast('error', 'Request failed — ' + dash.serverMessage(detail.xhr));
     });
   }
 
@@ -609,12 +391,12 @@
     document.addEventListener('click', function (e) {
       var t;
       if ((t = e.target.closest('[data-ns-drawer-open]'))) {
-        drawerOpener = t; // htmx fetches the fragment via its hx-get
+        dash.drawer.opener(t); // htmx fetches the fragment via its hx-get
         return;
       }
       if (e.target.closest('[data-ns-drawer-close]') ||
           e.target.closest('[data-ns-drawer-backdrop]')) {
-        closeDrawer();
+        dash.drawer.close();
         return;
       }
       if ((t = e.target.closest('[data-ns-remove-entry]'))) {
@@ -675,7 +457,7 @@
   }
 
   function init() {
-    initConfirmDialog();
+    dash.initConfirmDialog();
     initClicks();
     initHtmxWiring();
   }

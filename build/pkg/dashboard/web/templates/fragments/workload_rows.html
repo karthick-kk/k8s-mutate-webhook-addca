@@ -1,0 +1,74 @@
+{{- /* Workloads table fragments (task 5). "workload-rows" is the tbody
+       content the rows fragment endpoint serves: one row per workload in the
+       inventory's (namespace, kind, name) order, narrowed by the filter bar's
+       params (proxied server-side through the same filterWorkloads helper as
+       /api/workloads), or the empty state when nothing matches. Restart and
+       exclude hide server-side in read-only mode; the YAML viewer is a read
+       and stays. */}}
+
+{{define "workload-rows"}}
+{{- if .}}
+{{- range .}}
+<tr class="wl-row" data-wl-kind="{{.Kind}}" data-wl-name="{{.Name}}" data-wl-ns="{{.Namespace}}">
+  <td>
+    <span class="wl-kind">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pods"></use></svg>
+      {{.Kind}}
+    </span>
+  </td>
+  <td>{{.Name}}</td>
+  <td>{{.Namespace}}</td>
+  <td><span class="chip {{.StatusChip}}">{{.Status}}</span></td>
+  <td class="num">{{.Age}}</td>
+  <td class="row-actions">
+    {{- if not .ReadOnly}}
+    {{- if .Restartable}}
+    {{- /* Restart rollout: posts to the pinned API endpoint (cross-site
+           guarded like every write subtree); the confirm sentence names
+           kind, name and namespace and is routed to the native confirm
+           dialog by the page script — never window.confirm. hx-swap="none":
+           the JSON response is not content, the toast + rows refresh are. */}}
+    <button type="button" class="icon-btn" aria-label="Restart rollout of {{.Kind}} {{.Name}}"
+            data-wl-restart data-confirm-label="Restart"
+            hx-post="{{.RestartPath}}" hx-confirm="{{.ConfirmText}}" hx-swap="none"
+            hx-disabled-elt="this">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-refresh"></use></svg>
+    </button>
+    {{- else}}
+    {{- /* Non-restartable kinds (Job, CronJob): disabled affordance with the
+           reason — an honest control beats a hidden or erroring one. */}}
+    <button type="button" class="icon-btn" disabled
+            aria-label="Restart unavailable for {{.Kind}} {{.Name}}: {{.Tooltip}}"
+            title="{{.Tooltip}}">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-refresh"></use></svg>
+    </button>
+    {{- end}}
+    {{- /* Exclude: opens the task-4 namespace drawer for this row's
+           namespace, pre-focused on the exclusions editor (workloads.js). */}}
+    <button type="button" class="icon-btn" aria-label="Manage exclusions for {{.Namespace}}"
+            data-wl-exclude
+            hx-get="{{.ExcludePath}}" hx-target="#drawer-root" hx-swap="innerHTML"
+            hx-disabled-elt="this">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-block"></use></svg>
+    </button>
+    {{- end}}
+    {{- /* View YAML: fetches the live object's YAML drawer (server-side
+           typed Get). */}}
+    <button type="button" class="icon-btn" aria-label="View YAML for {{.Kind}} {{.Name}}"
+            data-wl-yaml
+            hx-get="{{.YamlPath}}" hx-target="#drawer-root" hx-swap="innerHTML"
+            hx-disabled-elt="this">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-file-text"></use></svg>
+    </button>
+  </td>
+</tr>
+{{- end}}
+{{- else}}
+<tr><td colspan="6">
+  <div class="empty-state">
+    <svg class="icon" aria-hidden="true"><use href="/static/icons/icons.svg#i-pods"></use></svg>
+    <p>No workloads match — clear a filter or the search above, or enable injection for a namespace by labeling it kubetrust=enabled.</p>
+  </div>
+</td></tr>
+{{- end}}
+{{end}}

@@ -73,6 +73,10 @@ func (s *Server) routes() {
 	// toggle/drawer dispatch under the subtree.
 	s.mux.HandleFunc("/ui/fragments/namespaces/rows", s.handleNsRowsFragment)
 	s.mux.HandleFunc("/ui/fragments/namespaces/", s.handleNsFragment)
+	// UI fragments (task 5): workloads table rows (read; the filter bar's
+	// params are proxied) and the per-workload YAML drawer dispatch.
+	s.mux.HandleFunc("/ui/fragments/workloads", s.handleWorkloadRowsFragment)
+	s.mux.HandleFunc("/ui/fragments/workload/", s.handleWorkloadFragment)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
 	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
 }
@@ -102,15 +106,17 @@ type navItem struct {
 }
 
 // pageData feeds layout.html and the content templates. Summary carries the
-// overview fragment model for page=overview (other pages leave it nil — their
-// template sets never reference it).
+// overview fragment model for page=overview, Workloads the filter
+// preselection for page=workloads (other pages leave them nil — their
+// template sets never reference them).
 type pageData struct {
-	Title   string
-	Page    string
-	Engine  string
-	Version string
-	Nav     []navItem
-	Summary *summaryFragmentData
+	Title     string
+	Page      string
+	Engine    string
+	Version   string
+	Nav       []navItem
+	Summary   *summaryFragmentData
+	Workloads *workloadPageData
 }
 
 // handleIndex serves the Portainer-style shell (spec §10.1): sidebar nav with
@@ -143,6 +149,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	if data.Page == "overview" {
 		data.Summary = s.summaryFragmentData()
+	}
+	if data.Page == "workloads" {
+		// URL params preselect the filter bar (the overview drift card
+		// deep-links here with ?status=Missing&namespace=…).
+		data.Workloads = s.workloadsPageData(r.URL.Query())
 	}
 	tpl, ok := web.Page(data.Page)
 	if !ok {
