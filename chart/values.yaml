@@ -87,6 +87,10 @@ customCA:
   existingSecret: ""
   existingSecretKey: "ca.crt"
 
+  ## Kind of existingSecret: "ConfigMap" (synced into the bundle) or "Secret"
+  ## (mounted by workloads directly — NOT bundle-eligible, so no Bundle source).
+  existingSecretKind: "ConfigMap"
+
 ## Certificate generation job (Helm hook)
 ## Auto-generates TLS certificates for the webhook if not provided
 certGenerator:
@@ -129,6 +133,13 @@ trust-manager:
         approverPolicy:
           # Disable approver-policy integration (requires approver-policy CRD)
           enabled: false
+  crds:
+    # The Bundle CRD is installed from the parent chart's crds/ directory
+    # instead of the subchart templates. Helm applies crds/ before every
+    # template and hook on install and upgrade, which removes the
+    # fresh-cluster race where the Bundle CR is validated against a CRD that
+    # does not exist yet (the subchart renders its CRD inside templates/).
+    enabled: false
 
 ## Namespace configuration
 ## Set skipCreation to true when using helm install --create-namespace

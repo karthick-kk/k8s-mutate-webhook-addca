@@ -5,12 +5,22 @@ metadata:
   name: {{ include "kubetrust.fullname" . }}-bundle
   labels:
     {{- include "kubetrust.labels" . | nindent 4 }}
+  annotations:
+    # Applied AFTER the trust-manager webhook patch job (weight 5): the
+    # fail-closed validating webhook denies the Bundle until its caBundle is
+    # patched from the trust-manager-tls secret. As a hook the Bundle is not
+    # part of the release manifest — uninstall leaves it (documented).
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   sources:
   - useDefaultCAs: true
+  {{- if or .Values.customCA.pem (and .Values.customCA.existingSecret (eq .Values.customCA.existingSecretKind "ConfigMap")) }}
   - configMap:
       name: custom-ca-certificates
       key: ca.pem
+  {{- end }}
   target:
     configMap:
       key: ca-certificates.crt

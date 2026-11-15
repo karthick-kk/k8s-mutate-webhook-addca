@@ -1,6 +1,7 @@
 {{- if .Values.targetNamespaces }}
 {{- range .Values.targetNamespaces }}
 {{- if not (has . (list "default" "kube-system" "kube-public" "kube-node-lease")) }}
+{{- if not (lookup "v1" "Namespace" "" .) }}
 ---
 apiVersion: v1
 kind: Namespace
@@ -9,6 +10,7 @@ metadata:
   labels:
     kubetrust: enabled
     trust: enabled
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

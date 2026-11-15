@@ -1,4 +1,4 @@
-{{- if not .Values.namespace.skipCreation }}
+{{- if and (not .Values.namespace.skipCreation) (not (lookup "v1" "Namespace" "" .Release.Namespace)) }}
 apiVersion: v1
 kind: Namespace
 metadata:
