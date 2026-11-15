@@ -131,11 +131,24 @@ server, so the webhook only receives requests from enabled namespaces.
 
 Chart renders `MutatingAdmissionPolicy` + `MutatingAdmissionPolicyBinding`
 (GA API: `admissionregistration.k8s.io/v1`). The policy expresses the same
-mutation in CEL:
+mutation in CEL.
 
-- **Binding** matches enabled namespaces via `namespaceObject.metadata.labels['kubetrust'] == 'enabled'`.
-- **matchConditions** evaluate the exclusion annotation (`namespaceObject.metadata.annotations`).
-- **Variables + patchOperations** build the JSON Patch (volume + per-container volumeMounts).
+> Amended 2026-11-15, phase 5: see
+> docs/superpowers/spikes/2026-11-15-map-cel-spike.md. On 1.36.4,
+> `namespaceObject` is **null inside matchConditions**, so exclusions cannot
+> live there. The pinned, live-cluster-verified mechanism:
+> - Per-kind-group **policies** (Pod / Deploy+STS+DS+Job / CronJob) — single
+>   mixed-kind policies get lenient type-checking, so path errors only surface
+>   as per-request failures.
+> - **Exclusions are evaluated in policy VARIABLES** via `namespaceObject`
+>   (annotations), producing an `excluded` gate scalar; a `skip` variable
+>   (`excluded || volumePresent`) gates every mutation (idempotency).
+> - **Mutations are ApplyConfiguration mounts (containers + initContainers)
+>   plus a single JSONPatch adding the volume** — NOT `patchOperations`
+>   list-comprehension loops. ApplyConfiguration mutations must precede
+>   JSONPatch in each policy.
+> - **Binding** matches enabled namespaces via `matchResources.namespaceSelector.matchLabels`
+>   (`kubetrust: enabled`) — not a CEL matchCondition.
 
 The webhook's admission server can still run alongside (harmless), but the chart
 does not create the MutatingWebhookConfiguration in map mode.
@@ -143,8 +156,14 @@ does not create the MutatingWebhookConfiguration in map mode.
 **Version guard:** template guarded by
 `.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"`;
 if `engine.mode: map` is set on an older cluster, Helm renders nothing for the
-policy and the dashboard shows a persistent red compatibility banner (discovery
-check at startup). NOTES.txt warns at install time.
+policy and the dashboard shows a persistent red compatibility banner. NOTES.txt
+warns at install time.
+Amended 2026-11-15, phase 5: see docs/superpowers/spikes/2026-11-15-map-cel-spike.md —
+the banner is now **implemented**: a one-shot startup discovery check
+(`client.Discovery().ServerResourcesForGroupVersion("admissionregistration.k8s.io/v1")`
+in cmd/main.go, run only when `ENGINE_MODE=map`) threads a warning through
+`Deps.EngineWarning` → `/api/summary` `engineWarning` (omitempty) → persistent
+red banner (`role="alert"`) on the Overview and Settings pages.
 
 ### 5.3 Mode comparison
 
@@ -172,10 +191,21 @@ All configuration is namespace-scoped and identical for both engines.
 - Entry format: `Kind/name`, comma-separated. Kinds: `Pod`, `Job`, `CronJob`,
   `Deployment`, `StatefulSet`, `DaemonSet`.
 - Trailing `*` = prefix glob (`Job/nightly-*` matches `nightly-2026-11-08`).
-- Webhook mode: prefix match in Go. MAP mode: entries translated to `matches()`
-  regex (anchored `^name` with `*` → `.*`).
-- Injection happens at the workload level, so excluding a workload excludes its
-  derived pods automatically.
+- Webhook mode: prefix match in Go.
+  Amended 2026-11-15, phase 5: see docs/superpowers/spikes/2026-11-15-map-cel-spike.md —
+  the planned `matches()` regex translation was replaced with the pinned
+  exact-equality + `startsWith` prefix approach in MAP mode (split on the
+  `Kind/` prefix, `endsWith('*')` selects `object.metadata.name.startsWith(...)`
+  vs `==`). Equivalent-or-safer: CEL `matches()` is RE2 (leftmost-first, no
+  anchoring surprises avoided) but the equality/prefix form type-checks
+  strictly and was verified per-request on the live 1.36 cluster.
+- Injection happens at the workload level, but **excluding a workload does NOT
+  exclude its derived pods** (amended 2026-11-15, phase 5 — the original
+  "excluded automatically" claim is false for both engines): the exclusion
+  matches the admitted object's Kind/name only, and each derived pod is a
+  separate admission. The pod-level policy (or webhook) still injects derived
+  pods unless `Pod/name-*` entries are added too. The CronJob caveat below is
+  the UI's answer for the Job case.
 - **CronJob caveat:** CronJob-derived Jobs get generated names (`<cronjob>-<suffix>`).
   The UI "exclude" action on a CronJob writes both `CronJob/name` and
   `Job/name-*` entries so derived Jobs are covered without owner-reference lookups.
@@ -521,8 +551,14 @@ Templates:
    JSONPatch ops via CEL list comprehensions is provable but hairy; reading the
    mount-paths JSON annotation in CEL is harder still. **Phase 5 begins with a
    spike**; fallback (documented): MAP v1 = exclusions + standard mounts, custom
-   paths deferred. CEL expressions are unit-tested with cel-go parser/type-checker
-   against golden policy YAML.
+   paths deferred.
+   Amended 2026-11-15, phase 5: see docs/superpowers/spikes/2026-11-15-map-cel-spike.md —
+   the spike ran on a live 1.36 cluster and pinned the architecture; "CEL
+   expressions unit-tested with cel-go parser/type-checker against golden
+   policy YAML" is **superseded**: expressions were validated empirically on
+   the live cluster, and regression protection is the automated structural
+   fidelity guard (`build/test/map-fidelity.sh`, spike YAML ↔ helm render
+   deep-compare) plus the MAP-mode e2e (`build/test/e2e-map.sh`, gated).
 2. **HA stats are per-replica.** Widgets show the serving replica's view
    (default install is 1 replica). Fan-out aggregation across peer pods via
    endpoints is a v1.5 enhancement; `/metrics` exists for Prometheus users.
@@ -549,8 +585,13 @@ TDD throughout (project workflow).
 - `pkg/bundle`: PEM split/parse, expiry classification, malformed-cert handling.
 - `pkg/dashboard`: httptest per endpoint — read-only 403s, validation rejects,
   fragment rendering, JSON negotiation; template render smoke test per page.
-- MAP artifacts: cel-go validation of all expressions; golden-file tests for
-  rendered policy YAML.
+- MAP artifacts: Amended 2026-11-15, phase 5: see
+  docs/superpowers/spikes/2026-11-15-map-cel-spike.md — cel-go
+  parser/type-checker validation and golden-file tests are **superseded**:
+  expressions were validated empirically on a live 1.36 cluster, and the
+  automated guards are the structural fidelity script
+  (`build/test/map-fidelity.sh`: spike-pinned YAML ↔ helm render deep-compare)
+  plus the gated MAP-mode e2e (`build/test/e2e-map.sh`).
 - E2E (extend existing k3d/kind scripts): deploy chart → label ns → create
   deployment/job/pod → dashboard API reports Protected → toggle exclusion →
   Excluded → restart rollout. MAP-mode e2e as a separate make target gated on a
