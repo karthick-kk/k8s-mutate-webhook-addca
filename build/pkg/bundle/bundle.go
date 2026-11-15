@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -48,15 +50,15 @@ func NewReader(client kubernetes.Interface, namespace, name, key string) *Reader
 }
 
 func (r *Reader) Read(ctx context.Context) (*BundleInfo, error) {
-	cm, err := r.client.CoreV1().ConfigMaps(r.namespace).Get(ctx, r.name, metav1.GetOptions{})
+	cm, err := r.getConfigMap(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("reading bundle configmap %s/%s: %w", r.namespace, r.name, err)
+		return nil, err
 	}
 
 	info := &BundleInfo{
 		ConfigMapName:   r.name,
 		ConfigMapKey:    r.key,
-		Namespace:       r.namespace,
+		Namespace:       cm.Namespace,
 		ResourceVersion: cm.ResourceVersion,
 		Certs:           []CertInfo{}, // empty bundle serializes [] not null
 	}
@@ -86,6 +88,46 @@ func (r *Reader) Read(ctx context.Context) (*BundleInfo, error) {
 	}
 	info.CertCount = len(info.Certs)
 	return info, nil
+}
+
+// getConfigMap returns the bundle ConfigMap. The configured namespace is only
+// a preference: trust-manager syncs the bundle ConfigMap into every namespace
+// the Bundle CRD's namespaceSelector matches (enabled namespaces carry the
+// trust: enabled label), so on a standard install a healthy bundle commonly
+// lives in an application namespace rather than the configured one. On a miss
+// here — or when no namespace is configured — the reader lists ConfigMaps by
+// name across all namespaces (RBAC already grants cluster-wide configmap
+// get/list/watch) and uses the first hit; BundleInfo.Namespace records where
+// it was found. A miss in the configured namespace stays preferred-less: the
+// configured hit always wins when both exist. NotFound everywhere is the one
+// expected error (pre-provision) and surfaces as an apierrors NotFound so the
+// dashboard handler maps it to 404.
+func (r *Reader) getConfigMap(ctx context.Context) (*corev1.ConfigMap, error) {
+	if r.namespace != "" {
+		cm, err := r.client.CoreV1().ConfigMaps(r.namespace).Get(ctx, r.name, metav1.GetOptions{})
+		if err == nil {
+			return cm, nil
+		}
+		if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("reading bundle configmap %s/%s: %w", r.namespace, r.name, err)
+		}
+	}
+	list, err := r.client.CoreV1().ConfigMaps("").List(ctx, metav1.ListOptions{
+		FieldSelector: "metadata.name=" + r.name,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing bundle configmaps named %s across namespaces: %w", r.name, err)
+	}
+	for i := range list.Items {
+		// The field selector narrows server-side; match by name client-side
+		// too so the fallback stays correct against servers that ignore field
+		// selectors (the client-go fake does).
+		if list.Items[i].Name == r.name {
+			return &list.Items[i], nil
+		}
+	}
+	return nil, fmt.Errorf("reading bundle configmap %s/%s: %w", r.namespace, r.name,
+		apierrors.NewNotFound(corev1.Resource("configmaps"), r.name))
 }
 
 func certInfo(c *x509.Certificate) CertInfo {

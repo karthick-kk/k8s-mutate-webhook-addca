@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -91,4 +92,62 @@ func TestReadNotFound(t *testing.T) {
 	r := NewReader(cl, "kubetrust-system", "trust-bundle", "trust-bundle.pem")
 	_, err := r.Read(t.Context())
 	assert.Error(t, err, "missing ConfigMap is a real error (handler maps to 404)")
+	assert.True(t, apierrors.IsNotFound(err),
+		"handler maps the miss via apierrors.IsNotFound → 404")
+}
+
+// Live phase-3 QA scenario: trust-manager syncs the bundle ConfigMap into
+// every namespace the Bundle CRD's namespaceSelector matches (enabled
+// namespaces carry trust: enabled) — so on a standard install the bundle
+// lives in `default` while the reader is configured for the release
+// namespace. A miss in the configured namespace must fall back to a
+// cluster-wide by-name list instead of 404ing a healthy bundle.
+func TestReadFallsBackToSyncedNamespace(t *testing.T) {
+	cm := cmFixture(selfCert(t, "system-ca", 365))
+	cm.Namespace = "default"
+	cl := fake.NewSimpleClientset(cm)
+	r := NewReader(cl, "kubetrust-system", "trust-bundle", "trust-bundle.pem")
+	info, err := r.Read(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "default", info.Namespace, "BundleInfo.Namespace reports the hit's namespace")
+	require.Len(t, info.Certs, 1)
+	assert.Equal(t, "system-ca", info.Certs[0].Subject)
+}
+
+func TestReadPrefersConfiguredNamespace(t *testing.T) {
+	here := cmFixture(selfCert(t, "here-ca", 365)) // kubetrust-system
+	there := cmFixture(selfCert(t, "there-ca", 365))
+	there.Namespace = "default"
+	cl := fake.NewSimpleClientset(here, there)
+	r := NewReader(cl, "kubetrust-system", "trust-bundle", "trust-bundle.pem")
+	info, err := r.Read(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "kubetrust-system", info.Namespace, "the configured namespace stays the deterministic preference")
+	require.Len(t, info.Certs, 1)
+	assert.Equal(t, "here-ca", info.Certs[0].Subject)
+}
+
+func TestReadUnsetNamespaceListsClusterWide(t *testing.T) {
+	cm := cmFixture(selfCert(t, "system-ca", 365))
+	cm.Namespace = "default"
+	cl := fake.NewSimpleClientset(cm)
+	r := NewReader(cl, "", "trust-bundle", "trust-bundle.pem")
+	info, err := r.Read(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "default", info.Namespace)
+}
+
+// A name lookalike elsewhere (kube-root-ca.crt is in every namespace) must
+// not satisfy the reader: the fallback matches by name, not by existence.
+func TestReadNotFoundIgnoresForeignConfigMaps(t *testing.T) {
+	other := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "kube-root-ca.crt", Namespace: "default"},
+		Data:       map[string]string{"ca.crt": "not the bundle"},
+	}
+	cl := fake.NewSimpleClientset(other)
+	r := NewReader(cl, "kubetrust-system", "trust-bundle", "trust-bundle.pem")
+	_, err := r.Read(t.Context())
+	assert.Error(t, err)
+	assert.True(t, apierrors.IsNotFound(err),
+		"missing everywhere stays a NotFound (handler → 404)")
 }
