@@ -1801,14 +1801,18 @@ func TestEventsPageRenders(t *testing.T) {
 	assert.Contains(t, body, `aria-pressed="false"`)
 	assert.Contains(t, body, `id="ev-paused-badge"`)
 
-	// Filter chips: decision, kind and engine groups (client-side).
+	// Filter chips: decision, kind and engine groups (client-side). The engine
+	// chips match the two values live events actually carry — webhook
+	// (admission decisions from this process) and inventory (drift events);
+	// MAP-engine admissions never flow through this process, so no map chip.
 	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="injected"`)
 	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="missing"`)
 	assert.Contains(t, body, `data-ev-filter="decision" data-ev-value="error"`)
 	assert.Contains(t, body, `data-ev-filter="kind" data-ev-value="Pod"`)
 	assert.Contains(t, body, `data-ev-filter="kind" data-ev-value="CronJob"`)
 	assert.Contains(t, body, `data-ev-filter="engine" data-ev-value="webhook"`)
-	assert.Contains(t, body, `data-ev-filter="engine" data-ev-value="map"`)
+	assert.Contains(t, body, `data-ev-filter="engine" data-ev-value="inventory"`)
+	assert.NotContains(t, body, `data-ev-filter="engine" data-ev-value="map"`)
 
 	// Connection status chip (live/connecting/paused) as on the overview feed.
 	assert.Contains(t, body, `id="ev-status"`)

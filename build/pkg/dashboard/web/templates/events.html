@@ -35,9 +35,13 @@
         <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="kind" data-ev-value="CronJob" aria-pressed="false">CronJob</button>
       </span>
       <span class="ev-filter-label" id="ev-filter-engine-label">Engine</span>
+      {{- /* Static chips match the two engine values live events actually
+             carry: webhook (admission decisions recorded by this process)
+             and inventory (drift/watch events). MAP-engine admissions never
+             reach this process, so no "map" chip. */}}
       <span role="group" aria-labelledby="ev-filter-engine-label">
         <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="engine" data-ev-value="webhook" aria-pressed="false">webhook</button>
-        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="engine" data-ev-value="map" aria-pressed="false">map</button>
+        <button type="button" class="chip chip-filter chip-neutral" data-ev-filter="engine" data-ev-value="inventory" aria-pressed="false">inventory</button>
       </span>
     </div>
 
