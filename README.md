@@ -85,6 +85,35 @@ kubectl exec test-nginx -- ls -la /etc/ssl/certs/
 kubectl get pod test-nginx -o yaml | grep -A 10 volumeMounts
 ```
 
+## Dashboard
+
+kubetrust ships a built-in admin dashboard served by the webhook binary (enabled by default; disable with `dashboard.enabled=false`).
+
+**What it shows** — seven pages:
+
+- **Overview** — stat cards (namespaces enabled, workloads protected, exclusions, injection rate, error rate) with a live sparkline
+- **Namespaces** — enable/disable protection, per-namespace exclusions and mount-path overrides
+- **Workloads** — protected/missing/excluded status across deployments, statefulsets, daemonsets, jobs, cronjobs and bare pods, with restart-rollout actions for controller workloads
+- **Trust Bundle** — per-certificate expiry inspector for the injected bundle
+- **Events** — live admission event stream (Server-Sent Events, with replay on reconnect)
+- **Audit** — log of dashboard write actions (action, target, source IP)
+- **Settings** — engine mode and cluster compatibility, read-only state, bundle configuration
+
+The UI is server-rendered with a dark-default grey palette and teal accent. Write actions (enable/disable, exclusions, restarts) are gated by `dashboard.readOnly` and by same-origin cross-site request guards; set `dashboard.readOnly: true` to run the dashboard as a purely observational view.
+
+Quick access via port-forward (the dashboard rides on the main service):
+
+```bash
+kubectl --context <ctx> port-forward -n kubetrust-system svc/kubetrust 18080:80
+# open http://localhost:18080
+```
+
+For cluster-external exposure via Ingress or Contour HTTPProxy (mutually exclusive options), see the [chart README's exposure guide](chart/README.md#exposing-the-dashboard). For admission engine modes, see [docs/engine-modes.md](docs/engine-modes.md).
+
+<!-- Screenshot placeholder: capture the Overview page (desktop 1280px) and embed here:
+![Dashboard — Overview](images/dashboard-overview.png)
+-->
+
 ## Configuration
 
 ### Adding Custom CA Certificates
@@ -115,12 +144,12 @@ helm install kubetrust ./chart \
 
 | Parameter                           | Description                        | Default             |
 | ----------------------------------- | ---------------------------------- | ------------------- |
-| `webhook.image.repository`          | Webhook container image            | `kubetrust/webhook` |
+| `webhook.image.repository`          | Webhook container image            | `karthickk/kubetrust` |
 | `webhook.image.tag`                 | Image tag                          | `latest`            |
 | `webhook.replicas`                  | Number of webhook replicas         | `1`                 |
 | `customCA.pem`                      | Custom CA certificate (PEM format) | `""`                |
-| `webhook.caInjection.configMapName` | ConfigMap with CA bundle           | `trust-bundle`      |
-| `webhook.caInjection.configMapKey`  | Key in ConfigMap                   | `trust-bundle.pem`  |
+| `webhook.caInjection.configMapName` | ConfigMap with CA bundle           | `kubetrust-bundle`  |
+| `webhook.caInjection.configMapKey`  | Key in ConfigMap                   | `ca-certificates.crt` |
 | `targetNamespaces`                  | Namespaces to auto-label           | `[]`                |
 
 📖 **Full configuration reference**: See [chart/values.yaml](chart/values.yaml)
@@ -129,13 +158,13 @@ helm install kubetrust ./chart \
 
 The webhook supports runtime configuration via environment variables (automatically set by Helm):
 
-| Variable            | Description                     | Default               |
-| ------------------- | ------------------------------- | --------------------- |
-| `TLS_CERT_FILE`     | Path to webhook TLS certificate | `./ssl/kubetrust.pem` |
-| `TLS_KEY_FILE`      | Path to webhook TLS key         | `./ssl/kubetrust.key` |
-| `CA_CONFIGMAP_NAME` | ConfigMap with CAs to inject    | `trust-bundle`        |
-| `CA_CONFIGMAP_KEY`  | Key in ConfigMap                | `trust-bundle.pem`    |
-| `CA_CERT_FILENAME`  | Filename when mounted in pods   | `ca-certificates.crt` |
+| Variable            | Description                     | Default                       |
+| ------------------- | ------------------------------- | ----------------------------- |
+| `TLS_CERT_FILE`     | Path to webhook TLS certificate | `/etc/webhook/certs/tls.crt`  |
+| `TLS_KEY_FILE`      | Path to webhook TLS key         | `/etc/webhook/certs/tls.key`  |
+| `CA_CONFIGMAP_NAME` | ConfigMap with CAs to inject    | `kubetrust-bundle`            |
+| `CA_CONFIGMAP_KEY`  | Key in ConfigMap                | `ca-certificates.crt`         |
+| `CA_CERT_FILENAME`  | Filename when mounted in pods   | `ca-certificates.crt`         |
 
 ## Building from Source
 
@@ -158,15 +187,16 @@ helm install kubetrust ./chart \
 ## Documentation
 
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - Detailed architecture and flow diagrams
-- **[chart/README.md](chart/README.md)** - Helm chart documentation
+- **[chart/README.md](chart/README.md)** - Helm chart documentation (values reference, dashboard exposure)
+- **[docs/engine-modes.md](docs/engine-modes.md)** - Webhook vs MutatingAdmissionPolicy engine decision guide
 
 ## Troubleshooting
 
 ### Webhook Pod Not Starting
 
 ```bash
-kubectl logs -n kubetrust-system -l app=mutateme
-kubectl describe pod -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
+kubectl describe pod -n kubetrust-system -l app=kubetrust
 ```
 
 ### Pods Not Getting Certificates
@@ -186,13 +216,13 @@ kubectl logs -n kubetrust-system -l app=mutateme
 
 ```bash
 # Check Bundle CRD
-kubectl get bundle trust-bundle
+kubectl get bundle kubetrust-bundle
 
 # Check trust-manager logs
-kubectl logs -n cert-manager -l app.kubernetes.io/name=trust-manager
+kubectl logs -n kubetrust-system -l app.kubernetes.io/name=trust-manager
 
 # Verify ConfigMap exists
-kubectl get configmap trust-bundle
+kubectl get configmap kubetrust-bundle
 ```
 
 ## Contributing

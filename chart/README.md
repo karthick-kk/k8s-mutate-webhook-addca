@@ -1,16 +1,18 @@
 # kubetrust Helm Chart
 
-Kubernetes mutating webhook for automatic CA certificate injection into pods.
+Kubernetes mutating webhook for automatic CA certificate injection into pods, with a built-in admin dashboard.
 
 ## Introduction
 
 This chart deploys a mutating admission webhook that automatically injects CA certificate trust bundle into pods running in labeled namespaces. It uses trust-manager's Bundle CRD to combine custom CA certificates with system CA certificates into a unified trust bundle ConfigMap, which is then mounted into pods.
 
+The webhook binary also serves an **admin dashboard** (Overview, Namespaces, Workloads, Trust Bundle, Events, Audit, Settings) on the same pod — see [Dashboard](#dashboard) below.
+
 **trust-manager is included as a subchart** and will be automatically installed with kubetrust unless disabled.
 
 ## Prerequisites
 
-- Kubernetes 1.16+
+- Kubernetes 1.19+
 - Helm 3.0+
 - cert-manager is **NOT required** - trust-manager can run standalone
 
@@ -30,15 +32,35 @@ helm install kubetrust . -n kubetrust-system --create-namespace -f custom-values
 
 **Note**: The `helm dependency update` command downloads the trust-manager chart from the Jetstack repository. This is required before the first installation.
 
+The install is self-converging on a fresh cluster: the Bundle CRD ships in `chart/crds/`, the Bundle CR is applied as a weighted post-install hook (after the trust-manager webhook patch job), and namespace templates skip resources that already exist — no manual patching is required.
+
+## Dashboard
+
+The chart ships an admin dashboard served by the webhook binary (disabled with `dashboard.enabled=false`):
+
+- **7 pages**: Overview (stat cards + live sparkline), Namespaces (enable/disable, exclusions, mount-path overrides), Workloads (protected/missing/excluded status, restart rollout for controller workloads), Trust Bundle (per-cert expiry inspector), Events (live SSE admission stream), Audit (UI action log), Settings.
+- **Dark-default grey palette** with teal accent; theme toggle included.
+- **Live updates** via Server-Sent Events — no page reload needed.
+- **Write actions** (enable/disable namespace, exclusions, restarts) are gated by `dashboard.readOnly` and rejected when cross-site (`Sec-Fetch-Site`/`Origin` guards). With `readOnly: true` the write affordances are not rendered at all and the API answers `403`.
+
+Quick access with port-forward (the dashboard rides on the main service as the `dashboard` port, `dashboard.service.port: 80`):
+
+```bash
+kubectl --context <ctx> port-forward -n kubetrust-system svc/kubetrust 18080:80
+# open http://localhost:18080
+```
+
+For cluster-external access see [Exposing the Dashboard](#exposing-the-dashboard). For how the admission engine itself is selected (webhook today, MutatingAdmissionPolicy planned), see [docs/engine-modes.md](../docs/engine-modes.md).
+
 ## Configuration
 
-The following table lists the configurable parameters and their default values.
+The following tables list every configurable parameter and its default. All values also live in [values.yaml](values.yaml).
 
 ### Webhook Configuration
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `webhook.image.repository` | Webhook container image repository | `mutest-registry:30500/mutateca` |
+| `webhook.image.repository` | Webhook container image repository | `karthickk/kubetrust` |
 | `webhook.image.tag` | Webhook container image tag | `latest` |
 | `webhook.image.pullPolicy` | Image pull policy | `Always` |
 | `webhook.replicas` | Number of webhook replicas | `1` |
@@ -47,59 +69,131 @@ The following table lists the configurable parameters and their default values.
 | `webhook.resources.requests.cpu` | CPU request | `250m` |
 | `webhook.resources.requests.memory` | Memory request | `64Mi` |
 
+### Webhook Service
+
+The webhook admission endpoint (:8443) and the dashboard share one Service.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `webhook.service.name` | Service name | `kubetrust` |
+| `webhook.service.type` | Service type | `ClusterIP` |
+| `webhook.service.port` | Admission service port (TLS) | `443` |
+| `webhook.service.targetPort` | Admission container port | `8443` |
+
+### Webhook RBAC and Namespace Selector
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `webhook.rbac.create` | Create RBAC for the webhook's service account (namespace reads) | `true` |
+| `webhook.namespaceSelector.matchLabels` | Only pods in namespaces matching this selector are mutated | `{kubetrust: enabled}` |
+
 ### TLS Configuration
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `webhook.tls.certPEM` | Base64 encoded TLS certificate (if not using auto-generation) | `""` |
-| `webhook.tls.keyPEM` | Base64 encoded TLS key (if not using auto-generation) | `""` |
-| `webhook.tls.caPEM` | Base64 encoded CA certificate for webhook | `""` |
-| `webhook.tls.existingSecret` | Name of existing secret containing TLS cert/key | `""` |
+| `webhook.tls.certPEM` | TLS certificate (PEM). If empty, certificates are auto-generated using Helm hooks | `""` |
+| `webhook.tls.keyPEM` | TLS key (PEM) | `""` |
+| `webhook.tls.caPEM` | CA certificate for the webhook `caBundle` | `""` |
+| `webhook.tls.existingSecret` | Name of existing secret containing TLS cert/key (ignores `certPEM`/`keyPEM`/`caPEM`) | `""` |
+| `webhook.tls.certKey` | Key in the secret holding the certificate | `tls.crt` |
+| `webhook.tls.keyKey` | Key in the secret holding the key | `tls.key` |
+| `webhook.tls.caKey` | Key in the secret holding the CA | `ca.crt` |
 
 ### CA Injection Configuration
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `webhook.caInjection.configMapName` | ConfigMap name containing CA certificates | `trust-bundle` |
-| `webhook.caInjection.configMapKey` | Key in ConfigMap | `trust-bundle.pem` |
-| `webhook.caInjection.certFileName` | Filename for mounted certificate | `ca-certificates.crt` |
+| `webhook.caInjection.configMapName` | ConfigMap containing the trust bundle to mount | `kubetrust-bundle` |
+| `webhook.caInjection.configMapKey` | Key in the ConfigMap | `ca-certificates.crt` |
+| `webhook.caInjection.certFileName` | Filename when mounted in pods | `ca-certificates.crt` |
+
+### Dashboard
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `dashboard.enabled` | Serve the dashboard UI/API on the webhook pod | `true` |
+| `dashboard.readOnly` | Disable all write actions (UI hides them server-side, API returns `403`) | `false` |
+| `dashboard.port` | Dashboard container port (HTTP, in-cluster only) | `8680` |
+| `dashboard.service.port` | Service port fronting the dashboard | `80` |
+
+### Dashboard Exposure
+
+Expose the dashboard externally. **`dashboard.ingress` and `dashboard.contour` are mutually exclusive** — enabling both fails the Helm render. The admission endpoint (:8443) is never exposed; only the dashboard service port is routed. The TLS secret must be provided by you.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `dashboard.ingress.enabled` | Expose via a standard Kubernetes `Ingress` | `false` |
+| `dashboard.ingress.className` | Ingress class | `nginx` |
+| `dashboard.ingress.host` | Ingress host | `kubetrust.example.com` |
+| `dashboard.ingress.tls.enabled` | Add a TLS block to the Ingress | `true` |
+| `dashboard.ingress.tls.secretName` | Secret with the TLS cert/key (user-supplied) | `kubetrust-ui-tls` |
+| `dashboard.contour.enabled` | Expose via a Contour `HTTPProxy` | `false` |
+| `dashboard.contour.fqdn` | HTTPProxy virtual-host FQDN | `kubetrust.example.com` |
+| `dashboard.contour.tls.secretName` | Secret with the TLS cert/key; empty renders no TLS block (user-supplied) | `kubetrust-ui-tls` |
 
 ### Custom CA Configuration
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `customCA.pem` | Custom CA certificate content (PEM format) | `""` |
-| `customCA.existingSecret` | Existing secret containing CA certificate | `""` |
-| `customCA.existingSecretKey` | Key in existing secret | `ca.crt` |
+| `customCA.pem` | Custom CA certificate content (PEM format); written to the `custom-ca-certificates` ConfigMap and synced into the bundle | `""` |
+| `customCA.existingSecret` | Name of an existing secret/ConfigMap holding the CA (ignores `customCA.pem`) | `""` |
+| `customCA.existingSecretKey` | Key in the existing secret holding the CA | `ca.crt` |
+| `customCA.existingSecretKind` | Kind of `existingSecret`: `"ConfigMap"` (synced into the bundle as a source) or `"Secret"` (referenced by workloads directly — not bundle-eligible, so no Bundle source is rendered) | `ConfigMap` |
 
 ### Certificate Generator
+
+Helm-hook job that generates the webhook TLS certificates when none are provided.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `certGenerator.enabled` | Enable automatic certificate generation | `true` |
 | `certGenerator.image.repository` | Certificate generator image | `registry.k8s.io/ingress-nginx/kube-webhook-certgen` |
 | `certGenerator.image.tag` | Certificate generator image tag | `v1.4.0` |
+| `certGenerator.image.pullPolicy` | Image pull policy | `IfNotPresent` |
+| `certGenerator.serviceAccount.create` | Create a service account for the certgen jobs | `true` |
+| `certGenerator.serviceAccount.name` | Service account name (empty → `<fullname>-certgen`) | `""` |
+| `certGenerator.rbac.create` | Create RBAC for the certgen jobs | `true` |
+| `certGenerator.certValidityDays` | Certificate validity in days | `365` |
 
 ### Trust Manager
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `trust-manager.enabled` | Enable trust-manager subchart (automatically installed) | `true` |
+| `trustManager.enabled` | Install trust-manager as a subchart | `true` |
+| `trustManager.patchJob.kubectlImage` | Shell-less kubectl image used by the post-install patch job (waits for trust-manager readiness and replaces its validating webhook `failurePolicy` with `Ignore` so the Bundle hook is not denied) | `registry.k8s.io/kubectl:v1.33.4` |
 
-**Note**: trust-manager is included as a dependency and will be installed automatically. You can configure trust-manager by adding values under the `trust-manager` key. See the [trust-manager documentation](https://github.com/cert-manager/trust-manager) for available options.
+**Note on `trust-manager.crds.enabled`**: the chart sets `trust-manager.crds.enabled=false` on purpose. The Bundle CRD is installed from the parent chart's `crds/` directory instead of the subchart templates — Helm applies `crds/` before every template and hook on install and upgrade, which removes the fresh-cluster race where the Bundle CR is validated against a CRD that does not exist yet. Leave this at the default; flipping it on would define the CRD twice.
 
-### Target Namespaces
+**Note on `trust-manager.*` (subchart) defaults**: `trust-manager.app.trust.namespace` pins the trust source namespace to `kubetrust-system`; `trust-manager.app.webhook.tls.approverPolicy.enabled` is `false` (approver-policy CRD is not required); `trust-manager.crds.enabled` is `false` (see above). You can configure trust-manager further by adding values under the `trust-manager` key — see the [trust-manager documentation](https://github.com/cert-manager/trust-manager) for available options.
+
+### Namespaces and Labels
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `targetNamespaces` | Array of namespace names to label for mutation | `[]` |
+| `namespace.skipCreation` | Skip creating the release namespace template (set `true` when using `helm install --create-namespace`) | `false` |
+| `targetNamespaces` | Array of namespaces to create (unless they already exist) and label for mutation | `[]` |
+| `commonLabels` | Labels applied to all chart resources | `{}` |
+| `commonAnnotations` | Annotations applied to all chart resources | `{}` |
+
+### Release Name Overrides
+
+Standard Helm helpers consumed by the chart templates (not present in `values.yaml`; set them explicitly to override naming):
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `nameOverride` | Replaces the chart name in generated resource names | unset |
+| `fullnameOverride` | Replaces the fully qualified release name | unset |
+
+### Engine Mode
+
+Admission runs through the **Go webhook** (`MutatingWebhookConfiguration`) — this is the only mode that ships today. A `MutatingAdmissionPolicy` (CEL, in-process) engine mode is planned for Phase 5 and will add an `engine.mode` value when it lands; see [docs/engine-modes.md](../docs/engine-modes.md) for the decision guide and status.
 
 ## Usage Examples
 
 ### Example 1: Basic Installation with Auto-Generated Certificates
 
 ```bash
-helm install kubetrust ./helm-chart -n kubetrust-system --create-namespace
+helm install kubetrust chart/ -n kubetrust-system --create-namespace
 ```
 
 ### Example 2: Installing with Custom CA Certificate
@@ -122,7 +216,7 @@ targetNamespaces:
 Install:
 
 ```bash
-helm install kubetrust ./helm-chart -n kubetrust-system --create-namespace -f values.yaml
+helm install kubetrust chart/ -n kubetrust-system --create-namespace -f values.yaml
 ```
 
 ### Example 3: Using Custom Image Registry
@@ -167,6 +261,50 @@ webhook:
     certFileName: trusted-ca.crt
 ```
 
+### Example 6: Read-Only Dashboard
+
+```yaml
+dashboard:
+  readOnly: true
+```
+
+## Exposing the Dashboard
+
+The examples below render exactly what the chart's `ingress.yaml` / `httpproxy.yaml` templates produce. Enable **one** of them — both together fail the render.
+
+### Option A: Kubernetes Ingress (nginx class)
+
+```yaml
+dashboard:
+  ingress:
+    enabled: true
+    className: nginx
+    host: kubetrust.example.com
+    tls:
+      enabled: true
+      secretName: kubetrust-ui-tls
+```
+
+Rendered shape: `Ingress` with `ingressClassName: nginx`, a TLS section (`hosts: [kubetrust.example.com]`, `secretName: kubetrust-ui-tls`), and a single rule routing `/` (Prefix) to service `kubetrust`, port name `dashboard`. Create the TLS secret yourself in the release namespace before installing:
+
+```bash
+kubectl create secret tls kubetrust-ui-tls \
+  --cert=tls.crt --key=tls.key -n kubetrust-system
+```
+
+### Option B: Contour HTTPProxy
+
+```yaml
+dashboard:
+  contour:
+    enabled: true
+    fqdn: kubetrust.example.com
+    tls:
+      secretName: kubetrust-ui-tls
+```
+
+Rendered shape: `HTTPProxy` with `virtualhost.fqdn: kubetrust.example.com` (plus `virtualhost.tls.secretName` when set — omit `tls.secretName` to render a plain-HTTP virtual host) and one route on `/` to service `kubetrust`, port name `dashboard`. `permitInsecure: false` means plaintext HTTP to the FQDN is redirected/refused by Contour when TLS is configured. Create the TLS secret yourself in the release namespace.
+
 ## Labeling Namespaces for Mutation
 
 For the webhook to mutate pods in a namespace, the namespace must be labeled:
@@ -199,11 +337,25 @@ kubectl get pod test-pod -n default -o yaml | grep -A 5 volumeMounts
 
 You should see the CA certificate volume mounted at `/etc/ssl/certs/`.
 
+4. Check the dashboard answers:
+```bash
+kubectl --context <ctx> port-forward -n kubetrust-system svc/kubetrust 18080:80
+curl -sf http://localhost:18080/healthz
+```
+
 ## Uninstalling the Chart
 
 ```bash
 helm uninstall kubetrust -n kubetrust-system
 ```
+
+**Bundle is not removed by uninstall.** The Bundle CR (`<fullname>-bundle`, e.g. `kubetrust-bundle` for the default release name) is a Helm *hook* (`post-install,post-upgrade`), not part of the release manifest — `helm get manifest` does not list it, so `helm uninstall` leaves it behind. The Bundle is cluster-scoped; delete it explicitly:
+
+```bash
+kubectl delete bundle kubetrust-bundle
+```
+
+The synced trust bundle ConfigMap (`kubetrust-bundle`) stays in each enabled workload namespace and can be removed separately if desired.
 
 ## Troubleshooting
 
@@ -211,7 +363,7 @@ helm uninstall kubetrust -n kubetrust-system
 
 Check the pod logs:
 ```bash
-kubectl logs -n kubetrust-system -l app=mutateme
+kubectl logs -n kubetrust-system -l app=kubetrust
 ```
 
 ### Certificates Not Auto-Generated
@@ -227,8 +379,22 @@ kubectl logs -n kubetrust-system job/kubetrust-certgen-create
 1. Verify namespace is labeled: `kubectl get namespace <name> --show-labels`
 2. Check webhook configuration: `kubectl get mutatingwebhookconfiguration -o yaml`
 3. Check webhook service: `kubectl get svc -n kubetrust-system`
-4. Verify trust bundle ConfigMap exists: `kubectl get configmap trust-bundle`
-5. Check Bundle CRD status: `kubectl get bundle trust-bundle -o yaml`
+4. Verify trust bundle ConfigMap exists: `kubectl get configmap kubetrust-bundle`
+5. Check Bundle CR status: `kubectl get bundle kubetrust-bundle -o yaml`
+
+### Bundle Not Created After Install
+
+The Bundle hook runs only after trust-manager is ready and its validating webhook can serve (the patch job replaces `failurePolicy` with `Ignore`). If the hook fails, inspect the patch and Bundle jobs:
+
+```bash
+kubectl get jobs -n kubetrust-system
+kubectl logs -n kubetrust-system job/kubetrust-trust-manager-patch
+```
+
+### Dashboard Unreachable or Write Actions Rejected
+
+- No response via port-forward: confirm `dashboard.enabled=true` and hit `/healthz`.
+- `403` on writes: `dashboard.readOnly` is set, or the request was flagged as cross-site — operate the dashboard from its same origin (port-forward or the configured Ingress/HTTPProxy host).
 
 ## Parameters Reference
 
