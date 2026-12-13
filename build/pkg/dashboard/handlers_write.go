@@ -105,8 +105,8 @@ func (s *Server) guardWrite(w http.ResponseWriter, r *http.Request, action, targ
 // patchNamespaceEnable sets (enable) or removes (disable) the kubetrust
 // namespace label via a strategic-merge patch — the nil value under disable
 // deletes the label key — and records the audit entry under the same action
-// name the API uses. Shared by the API endpoint and the UI toggle fragment
-// (task 4), so both mutate exactly the same way.
+// name the API uses. Shared by the API endpoint and the UI toggle fragment,
+// so both mutate exactly the same way.
 func (s *Server) patchNamespaceEnable(r *http.Request, name string, enable bool) error {
 	patch := map[string]any{"metadata": map[string]any{
 		"labels": map[string]any{nsconfig.LabelEnabled: nsconfig.LabelValueEnabled},

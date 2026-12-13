@@ -10,7 +10,7 @@ KCTX="k3d-${CLUSTER_NAME}"
 NS="kubetrust-system"
 RELEASE="kubetrust"
 IMAGE="kubetrust/webhook:dev"
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$HOME/.arkade/bin:$PATH"
 
 PRIOR_CONTEXT="$(kubectl config current-context 2>/dev/null || true)"
@@ -45,7 +45,7 @@ echo "==> Deploying chart (single install — the chart handles the install race
 # applies it before templates), and the Bundle CR is a weighted post-install
 # hook that runs after the trust-manager webhook patch job.
 helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-  -f "$REPO_ROOT/build/test/values-test.yaml" \
+  -f "$REPO_ROOT/tests/values-test.yaml" \
   --set webhook.image.repository="${IMAGE%%:*}" \
   --set webhook.image.tag="${IMAGE##*:}" \
   --set webhook.image.pullPolicy=IfNotPresent \

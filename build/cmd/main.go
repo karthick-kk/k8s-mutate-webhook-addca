@@ -339,8 +339,8 @@ func buildServer(opts buildServerOpts) *runtime {
 	return rt
 }
 
-// newAdmissionServer builds the :8443 TLS admission server (behavior
-// unchanged from phase 1 apart from the latency histogram on the handler).
+// newAdmissionServer builds the :8443 TLS admission server, with the
+// admission latency histogram on the handler.
 func newAdmissionServer(srv *server) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleRoot)

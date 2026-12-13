@@ -1,4 +1,13 @@
-{{- if .Values.trustManager.enabled }}
+{{- /* trust-manager certgen CREATE hook.
+
+    trust-manager 0.26.0 with app.webhook.tls.helmCert.enabled renders its
+    own trust-manager-tls Secret at template time (genCA/genSignedCert) and
+    inlines the caBundle into its ValidatingWebhookConfiguration. In that
+    mode this hook is redundant: kube-webhook-certgen create fails when the
+    Secret already exists, so it would break every install/upgrade. It only
+    renders when the subchart does NOT own the secret (helmCert disabled,
+    i.e. the cert-manager path), where certgen still has to create it. */}}
+{{- if and .Values.trustManager.enabled (not ((index .Values "trust-manager").app.webhook.tls.helmCert.enabled)) }}
 apiVersion: batch/v1
 kind: Job
 metadata:

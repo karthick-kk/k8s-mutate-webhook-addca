@@ -22,8 +22,8 @@ type cacheEntry struct {
 }
 
 // ClientResolver reads namespaces from the API server with a per-namespace
-// TTL cache. Phase 2 replaces this with an informer-backed Resolver sharing
-// this interface; the webhook's behavior is identical.
+// TTL cache. InformerResolver (informer.go) implements the same interface
+// backed by a shared informer cache.
 type ClientResolver struct {
 	client kubernetes.Interface
 	ttl    time.Duration

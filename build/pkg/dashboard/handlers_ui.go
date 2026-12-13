@@ -1,8 +1,7 @@
 // handlers_ui.go serves the server-rendered UI beyond the shell: the overview
-// page's polled summary fragment (task 3), the namespaces page's table
-// fragments (task 4: rows, row toggle, per-namespace drawer), the workloads
-// page's fragments (task 5: filtered rows, YAML drawer) and the task-6 pages'
-// render models (trust bundle cards, audit rows fragment, settings cards).
+// page's polled summary fragment, the namespaces page's table fragments (rows,
+// row toggle, per-namespace drawer), the workloads page's fragments (filtered
+// rows, YAML drawer) and the bundle/audit/settings pages' render models.
 // Page handlers stay in dashboard.go; write handlers live in handlers_write.go,
 // reads in handlers_read.go.
 package dashboard
@@ -99,7 +98,7 @@ type summaryFragmentData struct {
 
 // summaryFragmentData builds the model shared by the overview page's inline
 // render and the polled fragment endpoint — one source of truth, no extra
-// JSON hop (task brief step 1).
+// JSON hop.
 func (s *Server) summaryFragmentData() *summaryFragmentData {
 	v := s.summarySnapshot()
 	return &summaryFragmentData{View: v, Health: newHealthView(v.DecisionCounters)}
@@ -122,11 +121,11 @@ func (s *Server) handleSummaryFragment(w http.ResponseWriter, r *http.Request) {
 	_ = tpl.ExecuteTemplate(w, "summary-cards", s.summaryFragmentData())
 }
 
-// --- Namespaces page fragments (task 4) ---
+// Namespaces page fragments
 
 // nsRowView is the render model for one namespaces-table row. Chip variants
 // and the destructive-confirm sentence are precomputed here so the template
-// needs no helper funcs (task-3 pattern); the confirm text bakes in the
+// needs no helper funcs; the confirm text bakes in the
 // affected protected-workload count the guardrail requires.
 type nsRowView struct {
 	Name            string
@@ -288,8 +287,8 @@ func (s *Server) handleNsToggleFragment(w http.ResponseWriter, r *http.Request, 
 
 // handleNsDrawerFragment serves the per-namespace drawer with the namespace's
 // current exclusions and mount paths (the same settings snapshot /api/namespaces
-// serves — no re-read of raw annotations). Task 5's Exclude action reuses this
-// endpoint to open the same drawer pre-focused on the exclusions editor.
+// serves — no re-read of raw annotations). The workloads Exclude action reuses
+// this endpoint to open the same drawer pre-focused on the exclusions editor.
 func (s *Server) handleNsDrawerFragment(w http.ResponseWriter, r *http.Request, name string) {
 	entry, ok := s.namespaceEntry(name)
 	if !ok {
@@ -299,7 +298,7 @@ func (s *Server) handleNsDrawerFragment(w http.ResponseWriter, r *http.Request, 
 	renderNsFragment(w, "ns-drawer", nsDrawerViewFor(entry, s.deps.ReadOnly))
 }
 
-// --- Workloads page (task 5) ---
+// Workloads page
 
 // workloadKinds lists the five workload kinds the inventory tracks, in the
 // filter dropdown's order.
@@ -341,7 +340,7 @@ func workloadStatusChip(st inventory.Status) string {
 
 // workloadRowView is the render model for one workloads-table row. Chip
 // variant, confirm sentence, tooltip and action URLs are precomputed here so
-// the template needs no helper funcs (task-3/4 pattern).
+// the template needs no helper funcs.
 type workloadRowView struct {
 	Kind        string
 	Name        string
@@ -481,7 +480,7 @@ func (s *Server) workloadsPageData(query url.Values) *workloadPageData {
 	return d
 }
 
-// --- Workload YAML drawer (task 5 step 1) ---
+// Workload YAML drawer
 
 // errUnknownWorkloadKind marks a kind outside the five the inventory tracks.
 var errUnknownWorkloadKind = errors.New("unknown workload kind")
@@ -607,11 +606,11 @@ func (s *Server) handleWorkloadFragment(w http.ResponseWriter, r *http.Request) 
 	renderFragment(w, "workloads", "yaml-drawer", v)
 }
 
-// --- Trust Bundle page (task 6) ---
+// Trust Bundle page
 
 // bundleCertView is one cert card's render model. Chip variant, countdown-bar
 // percent/class, date texts and the inferred source tag are precomputed here
-// so the template needs no helper funcs (task-3 pattern).
+// so the template needs no helper funcs.
 type bundleCertView struct {
 	Subject      string
 	Issuer       string
@@ -630,7 +629,7 @@ type bundleCertView struct {
 // Missing (expected empty state: no ConfigMap, or the reader is not
 // configured), ErrorText (upstream read failure) or the populated fields is
 // set — the page handler tolerates every /api/bundle failure mode instead of
-// surfacing a 500 (task brief: empty/error states, never a broken page).
+// surfacing a 500 (empty/error states, never a broken page).
 type bundlePageData struct {
 	Missing     bool
 	MissingHint string
@@ -796,7 +795,7 @@ func (s *Server) bundlePageData(ctx context.Context) *bundlePageData {
 	}
 }
 
-// --- Audit page (task 6) ---
+// Audit page
 
 // auditRowView is one audit-table row: the ring entry with a server-rendered
 // timestamp (the fragment is HTML — the client never parses dates).
@@ -835,7 +834,7 @@ func (s *Server) handleAuditRowsFragment(w http.ResponseWriter, r *http.Request)
 	renderFragment(w, "audit", "audit-rows", auditRowViews(s.audit.Recent(defaultAuditHistory)))
 }
 
-// --- Settings page (task 6) ---
+// Settings page
 
 // settingsView is the Settings page's render model: the engine/read-only/
 // version triple from the same snapshot /api/summary serves (no extra JSON

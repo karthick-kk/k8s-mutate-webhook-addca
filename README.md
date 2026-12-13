@@ -174,14 +174,14 @@ cd build
 make app
 
 # Build and tag the image
-docker build -t your-registry.com/kubetrust/webhook:v1.0.0 .
-docker push your-registry.com/kubetrust/webhook:v1.0.0
+docker build -t your-registry.com/kubetrust/webhook:v2.0.0 .
+docker push your-registry.com/kubetrust/webhook:v2.0.0
 
 # Deploy with custom image
 helm install kubetrust ./chart \
   -n kubetrust-system --create-namespace \
   --set webhook.image.repository=your-registry.com/kubetrust/webhook \
-  --set webhook.image.tag=v1.0.0
+  --set webhook.image.tag=v2.0.0
 ```
 
 ## Documentation

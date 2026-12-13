@@ -4,7 +4,7 @@
 # CEL or template edit).
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SPIKE="$REPO_ROOT/docs/superpowers/spikes/2026-11-15-map-cel-spike.md"
 CHART="$REPO_ROOT/chart"
 

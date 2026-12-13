@@ -16,7 +16,7 @@ webhook:
   ## Container image settings
   image:
     repository: karthickk/kubetrust
-    tag: latest
+    tag: v2.0.0
     pullPolicy: Always
   
   ## Number of webhook replicas
@@ -201,17 +201,29 @@ trustManager:
   ## the Bundle hook is admitted only once the webhook can serve.
   patchJob:
     ## Shell-less kubectl image used by the patch job's kubectl containers.
-    kubectlImage: registry.k8s.io/kubectl:v1.33.4
+    kubectlImage: registry.k8s.io/kubectl:v1.37.4
 
 ## Configuration values passed to the trust-manager subchart
 ## trust-manager requires a namespace to watch for trust sources
 trust-manager:
+  # Pin the default-CA package image (init container that provides the
+  # system CA bundle). 0.26.0 ships trust-pkg-debian-trixie; the tag below is
+  # the latest active trixie pin and carries no known CRITICAL/HIGH CVEs.
+  defaultPackageImage:
+    repository: quay.io/jetstack/trust-pkg-debian-trixie
+    tag: 20250419-deb13u1.1
   app:
     trust:
       # Use the kubetrust-system namespace as the trust source instead of cert-manager
       namespace: "kubetrust-system"
     webhook:
       tls:
+        # Render trust-manager's webhook cert/CA with Helm genCA at template
+        # time (subchart-owned Secret + inlined caBundle). This keeps the
+        # chart cert-manager-free; set false to use the cert-manager
+        # Issuer/Certificate path instead.
+        helmCert:
+          enabled: true
         approverPolicy:
           # Disable approver-policy integration (requires approver-policy CRD)
           enabled: false

@@ -2,7 +2,7 @@
 
 kubetrust performs its mutation (mounting the trust bundle into pods) through a pluggable admission **engine**. This page is the operator's decision guide for the two modes and their status.
 
-> **Status (Phase 5 — shipped):** Both modes ship. The chart renders a `MutatingWebhookConfiguration` in `engine.mode: webhook` (default) and `MutatingAdmissionPolicy` + `MutatingAdmissionPolicyBinding` resources in `engine.mode: map`. The MAP policies transcribe the CEL pinned and verified on a real Kubernetes 1.36 cluster in the [MAP CEL spike](superpowers/spikes/2026-11-15-map-cel-spike.md) — that spike is the source of truth for MAP-mode behavior on this page.
+> **Status:** Both modes ship. The chart renders a `MutatingWebhookConfiguration` in `engine.mode: webhook` (default) and `MutatingAdmissionPolicy` + `MutatingAdmissionPolicyBinding` resources in `engine.mode: map`. The MAP policies transcribe the CEL pinned and verified on a real Kubernetes 1.36 cluster in the [MAP CEL spike](superpowers/spikes/2026-11-15-map-cel-spike.md) — that spike is the source of truth for MAP-mode behavior on this page.
 
 ## At a glance
 
@@ -38,7 +38,7 @@ The two modes share the entire configuration model — the `kubetrust=enabled` n
 ## Version requirements and safety rails
 
 - The MAP templates are guarded by `.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"`. If `engine.mode: map` is set on a cluster that does not serve the API, Helm renders nothing for the policies — the API server keeps admitting pods unmutated rather than failing the install, and `NOTES.txt` prints a loud warning with the downgrade command.
-- Template-time behavior (helm 3.19.x): the guard evaluates against the cluster helm talks to. Without a cluster connection — plain `helm template`, `helm lint` — the MAP API is never discovered, so map mode renders no admission resources. To exercise the positive path without a cluster, pass `helm template --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy`; the authoritative proof is the live 1.36 e2e (`build/test/e2e-map.sh`).
+- Template-time behavior (helm 3.19.x): the guard evaluates against the cluster helm talks to. Without a cluster connection — plain `helm template`, `helm lint` — the MAP API is never discovered, so map mode renders no admission resources. To exercise the positive path without a cluster, pass `helm template --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy`; the authoritative proof is the live 1.36 e2e (`tests/e2e-map.sh`).
 - The dashboard reports the engine the release was installed with (`ENGINE_MODE` env set by the chart): the header badge, /api/summary `engine` field, and the Settings page show `webhook` or `map`, and the Overview page swaps the webhook health card for the MAP banner in map mode.
 - In MAP mode the chart does not create the `MutatingWebhookConfiguration`; the webhook pod still runs (dashboard + inventory + an idle admission listener).
 

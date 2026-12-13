@@ -57,7 +57,7 @@ func newTestEnv(t *testing.T, readOnly bool, objs ...runtime.Object) *testEnv {
 	factory.Start(t.Context().Done())
 	require.True(t, resolver.WaitForCacheSync(t.Context().Done()))
 	require.True(t, inv.WaitForCacheSync(t.Context().Done()))
-	// Wire the metrics registry as main will in Task 8: the stats collector
+	// Wire the metrics registry the way main does: the stats collector
 	// registered so /metrics serves kubetrust_admission_total.
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(eng.NewPromCollector())
@@ -721,7 +721,7 @@ func TestIndexShellWithoutDeps(t *testing.T) {
 	assert.Equal(t, 7, strings.Count(w.Body.String(), `class="nav-item`))
 }
 
-// --- Task 3: overview page + summary fragment ---
+// Overview page + summary fragment
 
 // overviewEnv seeds one enabled namespace "prod" with a protected Deployment,
 // a missing Job, and two recorded admission decisions (one injected, one
@@ -742,8 +742,8 @@ func overviewEnv(t *testing.T) *testEnv {
 	return e
 }
 
-// TestSummaryFragmentRenders covers GET /ui/fragments/summary (task brief
-// step 1): the stat-cards row + webhook health card partial, server-computed
+// TestSummaryFragmentRenders covers GET /ui/fragments/summary: the stat-cards
+// row + webhook health card partial, server-computed
 // from the same deps as /api/summary. The response is exactly the content
 // swapped into #summary-region — the hx-get/hx-trigger poll wiring lives on
 // the region div the page renders (asserted in TestOverviewPageRenders) — so
@@ -795,8 +795,8 @@ func TestSummaryFragmentWithoutDeps(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "No admission decisions recorded yet")
 }
 
-// TestSummaryFragmentEngineBanner covers the defensive MAP path (task brief:
-// engine != webhook → banner, no health card). The backend currently always
+// TestSummaryFragmentEngineBanner covers the defensive MAP path (engine !=
+// webhook → banner, no health card). The backend currently always
 // sends engine=webhook, so the template is exercised directly with a MAP
 // snapshot.
 func TestSummaryFragmentEngineBanner(t *testing.T) {
@@ -814,11 +814,11 @@ func TestSummaryFragmentEngineBanner(t *testing.T) {
 	assert.Contains(t, body, "Namespaces enabled")
 }
 
-// TestOverviewPageRenders covers GET /?page=overview (task brief step 2-3):
-// the page inlines the cards region server-side, wires the sparkline region
-// with its screen-reader data table, the bundle chip skeleton, the live mini
-// feed (SSE ext, aria-live) and the page script. Later tasks' pages render
-// from their own template sets (verified in their own tests).
+// TestOverviewPageRenders covers GET /?page=overview: the page inlines the
+// cards region server-side, wires the sparkline region with its screen-reader
+// data table, the bundle chip skeleton, the live mini feed (SSE ext, aria-live)
+// and the page script. Other pages render from their own template sets
+// (verified in their own tests).
 func TestOverviewPageRenders(t *testing.T) {
 	e := overviewEnv(t)
 	w := e.getRaw(t, "/?page=overview")
@@ -838,7 +838,7 @@ func TestOverviewPageRenders(t *testing.T) {
 
 	// Bundle chip: skeleton placeholder until the client fetch resolves. It is
 	// a named live region (role=status) so the loading label is announced and
-	// the resolved severity chip replaces it (task 7 a11y pass).
+	// the resolved severity chip replaces it.
 	assert.Contains(t, body, `<span class="skeleton chip-skeleton" id="bundle-chip" role="status" aria-busy="true"`)
 	assert.Contains(t, body, "Trust bundle")
 
@@ -855,7 +855,7 @@ func TestOverviewPageRenders(t *testing.T) {
 	// The placeholder content is replaced by the real overview page.
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 
-	// Task 6: the bundle page renders its own content — here the empty state,
+	// the bundle page renders its own content — here the empty state,
 	// since overviewEnv seeds no bundle ConfigMap (never the shell placeholder
 	// now that every nav page has a template).
 	w = e.getRaw(t, "/?page=bundle")
@@ -864,7 +864,7 @@ func TestOverviewPageRenders(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "UI pages arrive in later tasks.")
 }
 
-// --- Task 4: namespaces page, row toggle + drawer fragments ---
+// Namespaces page: row toggle + drawer fragments
 
 // nsEnv seeds the namespaces data set: "prod" (enabled, exclusions +
 // mount-path override, one protected / one missing / two excluded workloads)
@@ -966,7 +966,7 @@ func TestNsRowsFragmentRenders(t *testing.T) {
 	assert.Regexp(t, `(?s)data-ns-name="prod".*?<td class="num">1</td>`, body)
 	assert.Contains(t, body, `<span class="chip chip-info" title="1 configured mount path — overrides the default bundle mount">override · 1</span>`)
 
-	// Drawer-open action per row (reused by Task 5's Exclude action).
+	// Drawer-open action per row (reused by the workloads Exclude action).
 	assert.Equal(t, 2, strings.Count(body, `data-ns-drawer-open="/ui/fragments/namespaces/`), "one drawer-open action per row")
 	assert.Contains(t, body, `data-ns-drawer-open="/ui/fragments/namespaces/prod/drawer"`)
 }
@@ -1204,7 +1204,7 @@ func TestNamespacesPageRenders(t *testing.T) {
 	assert.NotContains(t, body, "UI pages arrive in later tasks.")
 }
 
-// --- Task 5: workloads page, rows fragment + YAML drawer ---
+// Workloads page: rows fragment + YAML drawer
 
 // wlEnv seeds the workloads data set: enabled "prod" with a protected
 // Deployment "web" (created 2h ago), a missing Job "sync", an excluded
@@ -1247,8 +1247,8 @@ func rowNames(t *testing.T, body string) []string {
 	return out
 }
 
-// TestWorkloadRowsFragment covers GET /ui/fragments/workloads (task brief
-// step 2): the tbody content proxying the /api/workloads filters through the
+// TestWorkloadRowsFragment covers GET /ui/fragments/workloads: the tbody
+// content proxying the /api/workloads filters through the
 // same filterWorkloads helper, status chips with text labels, server-computed
 // ages, and the kind-gated row actions.
 func TestWorkloadRowsFragment(t *testing.T) {
@@ -1285,7 +1285,7 @@ func TestWorkloadRowsFragment(t *testing.T) {
 	assert.NotContains(t, body, `hx-post="/api/workloads/Job/`)
 	assert.Regexp(t, `(?s)data-wl-name="sync".*?<button type="button" class="icon-btn" disabled[^>]*title="Restart is available for Deployment, StatefulSet and DaemonSet"`, body)
 
-	// Exclude opens the shared namespace drawer (task 4) for the row's
+	// Exclude opens the shared namespace drawer for the row's
 	// namespace; YAML fetches the per-workload yaml fragment.
 	assert.Contains(t, body, `hx-get="/ui/fragments/namespaces/prod/drawer"`)
 	assert.Contains(t, body, `hx-get="/ui/fragments/workload/Deployment/prod/web/yaml"`)
@@ -1345,7 +1345,7 @@ func TestWorkloadRowsFragmentReadOnly(t *testing.T) {
 }
 
 // TestWorkloadYamlFragment covers GET /ui/fragments/workload/{kind}/{ns}/{name}/yaml
-// (task brief step 1): the drawer fragment with the live object's YAML
+// the drawer fragment with the live object's YAML
 // (server-side typed Get + sigs.k8s.io/yaml), NotFound and unknown-kind
 // rendering the drawer's error state (HTTP 200 so htmx swaps it), and
 // malformed paths answering the JSON error contract.
@@ -1428,7 +1428,7 @@ func TestWorkloadYamlFragmentUpstreamError(t *testing.T) {
 	assert.Contains(t, body, "etcd is down")
 }
 
-// TestWorkloadsPageRenders covers GET /?page=workloads (task brief step 3):
+// TestWorkloadsPageRenders covers GET /?page=workloads:
 // the filter bar (kind/namespace/status/search), the status legend row, the
 // table shell in its loading state, and the page chrome (toast stack, confirm
 // dialog, drawer root, page scripts).
@@ -1571,7 +1571,7 @@ func TestWorkloadYamlFragmentTruncates(t *testing.T) {
 	assert.Less(t, len(body), 300*1024, "the drawer body must stay under the rendered cap")
 }
 
-// --- Task 6: trust bundle, events, audit and settings pages ---
+// Trust bundle, events, audit and settings pages
 
 // testCertPEMValid returns a PEM block for a self-signed CA certificate with
 // the given CN and explicit validity window (mirrors pkg/bundle's fixture
@@ -1622,7 +1622,7 @@ func bundleEnv(t *testing.T) *testEnv {
 	return newTestEnv(t, false, bundleConfigMap(t))
 }
 
-// TestBundlePageRenders covers GET /?page=bundle (task brief step 1): cert
+// TestBundlePageRenders covers GET /?page=bundle: cert
 // cards with severity chips, fingerprints, validity dates and countdown bars,
 // the expiry warning banner listing the warning/critical subjects, the
 // informational source note, the raw PEM collapsible and the ConfigMap
@@ -1821,7 +1821,7 @@ func TestEventsPageRenders(t *testing.T) {
 	assert.Contains(t, body, `<script src="/static/js/events.js" defer></script>`)
 }
 
-// TestAuditRowsFragment covers GET /ui/fragments/audit (task brief step 2):
+// TestAuditRowsFragment covers GET /ui/fragments/audit:
 // the audit table's tbody content, newest first, from the in-memory ring —
 // the same data /api/audit serves, no extra JSON hop.
 func TestAuditRowsFragment(t *testing.T) {
@@ -1966,10 +1966,10 @@ func TestSettingsCardsMAPBanner(t *testing.T) {
 	assert.Contains(t, body, `<span class="chip chip-neutral">Read-only</span>`)
 }
 
-// --- Phase 5: engine mode from the environment ---
+// Engine mode from the environment
 
 // TestSummaryEngineFromDeps: main threads ENGINE_MODE into Deps.Engine and
-// /api/summary reports it (phase-5 task 3). The payload shape is unchanged —
+// /api/summary reports it. The payload shape is unchanged —
 // only the value stops being hardcoded. An empty dep (cold start, tests that
 // never set it) keeps reporting the webhook default.
 func TestSummaryEngineFromDeps(t *testing.T) {
@@ -2026,7 +2026,7 @@ func TestSettingsPageMapEngineLive(t *testing.T) {
 	assert.NotContains(t, body, "MutatingAdmissionWebhook")
 }
 
-// --- Phase 5 final review: MAP compatibility warning (red banner) ---
+// MAP compatibility warning (red banner)
 
 // TestSummaryEngineWarningFromDeps: main threads the startup MAP discovery
 // result into Deps.EngineWarning and /api/summary surfaces it as the additive
@@ -2142,9 +2142,9 @@ func TestTask6PagesRenderWithoutDeps(t *testing.T) {
 	}
 }
 
-// --- Task 7: page titles, theme toggle, a11y pass ---
+// Page titles, theme toggle, a11y
 
-// TestIndexPageTitles covers the page-title contract (task brief item 2):
+// TestIndexPageTitles covers the page-title contract:
 // every nav page renders "<Label> · kubetrust" as document.title and as the
 // header h1 — exactly one h1 per page (headings hierarchy). Navigation is
 // full-page GETs, so the server-rendered title is the sync mechanism; the
@@ -2189,8 +2189,8 @@ func TestIndexPageTitles(t *testing.T) {
 	}
 }
 
-// TestThemeToggleAccessibility covers the theme-toggle contract (task brief
-// item 1): the button renders the dark default (aria-pressed="true",
+// TestThemeToggleAccessibility covers the theme-toggle contract: the button
+// renders the dark default (aria-pressed="true",
 // "Switch to light theme" — dark is the 2026-11-15 palette-revision default),
 // the inline sync script flips both aria-pressed and aria-label for both
 // themes and persists the choice, and the pre-paint bootstrap sits in <head>
@@ -2223,7 +2223,7 @@ func TestThemeToggleAccessibility(t *testing.T) {
 }
 
 // TestMotionAndColorSchemeTokens pins the reduced-motion and theme-scheme
-// contract at the asset level (task brief item 5): prefers-reduced-motion
+// contract at the asset level: prefers-reduced-motion
 // collapses the duration tokens and disables the shimmer/spin feedback
 // animations; the drawer slides via a CSS transform transition (no JS-driven
 // animation to bypass it); color-scheme follows the theme so native controls

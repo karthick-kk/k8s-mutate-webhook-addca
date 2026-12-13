@@ -14,7 +14,7 @@
        positive path with
          helm template --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy
        and treats the bare render as the "old cluster" case (same guard
-       result). The live 1.36 proof is the gated e2e (build/test/e2e-map.sh).
+       result). The live 1.36 proof is the gated e2e (tests/e2e-map.sh).
 
        Parameterization (spike "Chart parameterization points" table): the
        bundle literals inside the JSONPatch volume value are templated from

@@ -10,11 +10,11 @@
 # lands in ~/.arkade/bin, which this script adds to PATH if kubectl is absent).
 #
 # Usage:
-#   bash build/test/e2e-kind.sh              # full run, cluster left running
-#   bash build/test/e2e-kind.sh --teardown   # full run, cluster deleted after
+#   bash tests/e2e-kind.sh              # full run, cluster left running
+#   bash tests/e2e-kind.sh --teardown   # full run, cluster deleted after
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLUSTER_NAME="kubetrust-e2e"
 IMAGE="kubetrust/webhook:e2e"
 RELEASE="kubetrust"
@@ -105,7 +105,7 @@ echo "==> Deploying chart (install may race trust-manager's webhook; converged b
 # (otherwise trust-manager keeps the bundle unsynced: SYNCED False/SourceNotFound).
 # namespace.skipCreation=true avoids clashing with --create-namespace.
 if ! helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-    -f "$REPO_ROOT/build/test/values-test.yaml" \
+    -f "$REPO_ROOT/tests/values-test.yaml" \
     --set webhook.image.repository="${IMAGE%%:*}" \
     --set webhook.image.tag="${IMAGE##*:}" \
     --set webhook.image.pullPolicy=IfNotPresent \
@@ -124,7 +124,7 @@ kubectl patch validatingwebhookconfiguration trust-manager --type=json \
   -p "[{\"op\":\"replace\",\"path\":\"/webhooks/0/caBundle\",\"value\":\"$CA_BUNDLE\"},{\"op\":\"replace\",\"path\":\"/webhooks/0/failurePolicy\",\"value\":\"Ignore\"}]" \
   >/dev/null
 helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-  -f "$REPO_ROOT/build/test/values-test.yaml" \
+  -f "$REPO_ROOT/tests/values-test.yaml" \
   --set webhook.image.repository="${IMAGE%%:*}" \
   --set webhook.image.tag="${IMAGE##*:}" \
   --set webhook.image.pullPolicy=IfNotPresent \

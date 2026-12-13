@@ -34,6 +34,32 @@ helm install kubetrust . -n kubetrust-system --create-namespace -f custom-values
 
 The install is self-converging on a fresh cluster: the Bundle CRD ships in `chart/crds/`, the Bundle CR is applied as a weighted post-install hook (after the trust-manager webhook patch job), and namespace templates skip resources that already exist — no manual patching is required.
 
+## Upgrading
+
+```bash
+helm repo update   # if installed from a repo
+helm upgrade kubetrust <chart> -n kubetrust-system --reuse-values
+```
+
+Upgrading from **v1.x** to **v2.0** (the trust-manager 0.26.0 / CVE-fix release):
+
+1. **Delete any leftover `trust-manager-tls` Secret** from a previous release before upgrading. Older releases created it as an `Opaque` Secret; 0.26.0 renders it as `kubernetes.io/tls` and the type is immutable, so a stale Secret blocks the upgrade:
+
+   ```bash
+   kubectl delete secret trust-manager-tls -n kubetrust-system --ignore-not-found
+   ```
+
+2. **Webhook TLS is now self-contained by default.** `trust-manager.app.webhook.tls.helmCert.enabled` defaults to `true`: the subchart generates its webhook cert at template time (genCA) and inlines the caBundle into its ValidatingWebhookConfiguration — no cert-manager required. If you run cert-manager and want the Issuer/Certificate path instead, set it to `false`:
+
+   ```bash
+   helm upgrade kubetrust <chart> -n kubetrust-system --reuse-values \
+     --set trust-manager.app.webhook.tls.helmCert.enabled=false
+   ```
+
+3. The chart's own certgen hook jobs (auto-generated webhook TLS) are now gated off when `helmCert.enabled=true` — they only render for the cert-manager path. No action needed; this is automatic.
+
+The default image tag moved from `latest` to `v2.0.0`. If you pin `webhook.image.tag` yourself, set it to `v2.0.0` (or later) to pick up the CVE fixes (golang.org/x/net, trust-manager 0.26.0, pinned kubectl/trust-pkg images).
+
 ## Dashboard
 
 The chart ships an admin dashboard served by the webhook binary (disabled with `dashboard.enabled=false`):
@@ -61,7 +87,7 @@ The following tables list every configurable parameter and its default. All valu
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `webhook.image.repository` | Webhook container image repository | `karthickk/kubetrust` |
-| `webhook.image.tag` | Webhook container image tag | `latest` |
+| `webhook.image.tag` | Webhook container image tag | `v2.0.0` |
 | `webhook.image.pullPolicy` | Image pull policy | `Always` |
 | `webhook.replicas` | Number of webhook replicas | `1` |
 | `webhook.resources.limits.cpu` | CPU limit | `500m` |
@@ -165,7 +191,7 @@ Helm-hook job that generates the webhook TLS certificates when none are provided
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `trustManager.enabled` | Install trust-manager as a subchart | `true` |
-| `trustManager.patchJob.kubectlImage` | Shell-less kubectl image used by the post-install patch job (waits for trust-manager readiness and replaces its validating webhook `failurePolicy` with `Ignore` so the Bundle hook is not denied) | `registry.k8s.io/kubectl:v1.33.4` |
+| `trustManager.patchJob.kubectlImage` | Shell-less kubectl image used by the post-install patch job (waits for trust-manager readiness and replaces its validating webhook `failurePolicy` with `Ignore` so the Bundle hook is not denied) | `registry.k8s.io/kubectl:v1.37.4` |
 
 **Note on `trust-manager.crds.enabled`**: the chart sets `trust-manager.crds.enabled=false` on purpose. The Bundle CRD is installed from the parent chart's `crds/` directory instead of the subchart templates — Helm applies `crds/` before every template and hook on install and upgrade, which removes the fresh-cluster race where the Bundle CR is validated against a CRD that does not exist yet. Leave this at the default; flipping it on would define the CRD twice. Also note that Helm never upgrades or deletes `crds/` content on upgrade or uninstall — if a future chart version bumps the CRD schema, apply the updated file manually (`kubectl apply -f chart/crds/`).
 
@@ -236,7 +262,7 @@ helm install kubetrust chart/ -n kubetrust-system --create-namespace -f values.y
 webhook:
   image:
     repository: my-registry.com/kubetrust/webhook
-    tag: v1.0.0
+    tag: v2.0.0
     pullPolicy: IfNotPresent
 ```
 

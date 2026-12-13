@@ -1,27 +1,27 @@
-THANK YOU FOR INSTALLING {{ .Chart.Name | upper }}!
+YOU FOR INSTALLING {{ .Chart.Name | upper }}!
 
 Your release is named {{ .Release.Name }}.
 
-To learn more about the release, try:
+o learn more about the release, try:
 
   $ helm status {{ .Release.Name }} -n {{ .Release.Namespace }}
   $ helm get all {{ .Release.Name }} -n {{ .Release.Namespace }}
 
 {{- if .Values.certGenerator.enabled }}
 
-🔐 TLS certificates have been automatically generated for the webhook.
+TLS certificates have been automatically generated for the webhook.
 {{- else if .Values.webhook.tls.existingSecret }}
 
-🔐 Using existing TLS secret: {{ .Values.webhook.tls.existingSecret }}
+Using existing TLS secret: {{ .Values.webhook.tls.existingSecret }}
 {{- else if .Values.webhook.tls.certPEM }}
 
-🔐 Using provided TLS certificates.
+Using provided TLS certificates.
 {{- end }}
 
 {{- if eq .Values.engine.mode "map" }}
 {{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy" }}
 
-🗺️ Admission engine: MutatingAdmissionPolicy (CEL, in-process — engine.mode=map)
+Admission engine: MutatingAdmissionPolicy (CEL, in-process — engine.mode=map)
    - Policies: kubetrust-inject-pod, kubetrust-inject-workload, kubetrust-inject-cronjob
    - Bindings match namespaces labeled: kubetrust=enabled
    - Trust bundle ConfigMap: {{ .Values.webhook.caInjection.configMapName }} (key: {{ .Values.webhook.caInjection.configMapKey }})
@@ -33,7 +33,7 @@ To learn more about the release, try:
      endpoint receives no traffic in this mode.
 {{- else }}
 
-⚠️  WARNING: engine.mode=map is set, but this cluster does NOT serve
+WARNING: engine.mode=map is set, but this cluster does NOT serve
    admissionregistration.k8s.io/v1 MutatingAdmissionPolicy (requires Kubernetes >= 1.36).
    NO admission resources were installed — pods will be admitted UNMUTATED.
    To restore injection (point <chart> at this chart's source — local path or
@@ -42,19 +42,19 @@ To learn more about the release, try:
 {{- end }}
 {{- else }}
 
-📋 Webhook Configuration:
+Webhook Configuration:
    - Service: {{ include "kubetrust.webhookServiceName" . }}.{{ .Release.Namespace }}.svc
    - ConfigMap for CA injection: {{ .Values.webhook.caInjection.configMapName }}
    - ConfigMap key: {{ .Values.webhook.caInjection.configMapKey }}
 {{- end }}
 
-🎯 To enable mutation in a namespace, label it:
+To enable mutation in a namespace, label it:
 
    kubectl label namespace <namespace-name> kubetrust=enabled
 
 {{- if .Values.targetNamespaces }}
 
-✅ Namespaces listed in targetNamespaces are created when they do not exist and labeled automatically. Namespaces that ALREADY EXIST are NOT labeled — the chart cannot label them. Run for each one below that existed before this install:
+amespaces listed in targetNamespaces are created when they do not exist and labeled automatically. Namespaces that ALREADY EXIST are NOT labeled — the chart cannot label them. Run for each one below that existed before this install:
 
    kubectl label namespace <name> kubetrust=enabled trust=enabled
 {{- /* NOTES renders after the release is applied, so a namespace created by
@@ -72,10 +72,10 @@ To learn more about the release, try:
 {{- end }}
 {{- else }}
 
-⚠️  No namespaces were labeled automatically. Label namespaces manually to enable mutation.
+o namespaces were labeled automatically. Label namespaces manually to enable mutation.
 {{- end }}
 
-🧪 To test injection, deploy a pod in a labeled namespace:
+To test injection, deploy a pod in a labeled namespace:
 
    kubectl label namespace default kubetrust=enabled
    kubectl run test-pod --image=nginx -n default
@@ -87,13 +87,13 @@ To learn more about the release, try:
    refresh before creating the test pod)
    {{- end }}
 
-📚 For more information:
+For more information:
    - Chart README: https://github.com/karthick-kk/kubetrust
    - Check webhook logs: kubectl logs -n {{ .Release.Namespace }} -l app=kubetrust
 
 {{- if .Values.trustManager.enabled }}
 
-🔒 Trust-manager has been installed as a subchart for CA bundle management.
+Trust-manager has been installed as a subchart for CA bundle management.
    - Creates Bundle CRD to combine custom CAs with system CAs
    - Automatically maintains trust bundle ConfigMap
    - Check status: kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name=trust-manager

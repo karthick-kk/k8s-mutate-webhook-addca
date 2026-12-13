@@ -324,7 +324,7 @@ func TestMutateObservesDurationHistogram(t *testing.T) {
 	assert.Equal(t, uint64(1), samples[""], "error path observed with envelope kind fallback")
 }
 
-// --- Phase 5: ENGINE_MODE → dashboard engine reporting ---
+// ENGINE_MODE → dashboard engine reporting
 
 // TestBuildServerEngineModeFromEnv: buildServer reads ENGINE_MODE and threads
 // it into the dashboard, so /api/summary reports the engine the chart installed
@@ -379,7 +379,7 @@ func TestNormalizeEngineMode(t *testing.T) {
 	assert.Equal(t, "webhook", normalizeEngineMode("banana"))
 }
 
-// --- Phase 5 final review: startup MAP discovery check (red banner, spec §5.2) ---
+// Startup MAP discovery check (red banner, spec §5.2)
 
 // healthyMAPClient returns a fake clientset whose discovery serves the GA
 // MutatingAdmissionPolicy group/version — the "cluster is new enough" case.

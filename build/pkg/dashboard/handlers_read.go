@@ -16,10 +16,10 @@ import (
 const injectionScanWindow = 1000
 
 // summaryView is the overview snapshot behind /api/summary and the overview
-// page's summary fragment (task 3). Field names mirror the JSON payload; the
+// page's summary fragment. Field names mirror the JSON payload; the
 // shape of /api/summary itself is pinned (spec §11) — EngineWarning is the one
-// additive field (phase 5 final review, spec §5.2 red banner) and is omitted
-// from the JSON payload when empty.
+// additive field (spec §5.2 red banner) and is omitted from the JSON payload
+// when empty.
 type summaryView struct {
 	NamespacesEnabled  int
 	NamespacesTotal    int
@@ -159,7 +159,7 @@ func (s *Server) injectionsLast24h() int {
 // namespaceEntry is one /api/namespaces row: enabled flag, the namespace's
 // settings snapshot (exclusion entries, mount-path override) and per-namespace
 // workload status counts (spec §11 "list + settings + counts"). The settings
-// fields feed the namespaces page's drawer editors (task 4) — the same data
+// fields feed the namespaces page's drawer editors — the same data
 // the webhook acts on, never a re-read of raw annotations.
 type namespaceEntry struct {
 	Name          string               `json:"name"`
@@ -174,7 +174,7 @@ type namespaceEntry struct {
 }
 
 // namespaceEntries builds the /api/namespaces rows shared by the JSON endpoint
-// and the task-4 UI fragments (rows / toggle / drawer) — one source of
+// and the UI fragments (rows / toggle / drawer) — one source of
 // namespace truth, no extra JSON hop. ListNamespaces already sorts by name;
 // that order is preserved. Nil collaborators (cold start) degrade to an empty
 // list instead of panicking (fail-open read rule).
@@ -327,7 +327,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleNamespaceMutate and handleWorkloadAction (the Task 6 write routes under
+// handleNamespaceMutate and handleWorkloadAction (the write routes under
 // /api/namespaces/{name}/... and /api/workloads/{kind}/{ns}/{name}/...) live in
 // handlers_write.go; the /api/events SSE stream and /metrics handlers live in
 // handlers_stream.go.

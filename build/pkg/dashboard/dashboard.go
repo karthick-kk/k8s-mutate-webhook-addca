@@ -1,6 +1,5 @@
-// Package dashboard serves the kubetrust admin API (spec §11). Phase 3 adds
-// the server-rendered UI shell; this phase ships the JSON + SSE + metrics
-// surface.
+// Package dashboard serves the kubetrust admin API (spec §11): JSON + SSE +
+// metrics plus the server-rendered UI shell.
 package dashboard
 
 import (
@@ -30,7 +29,7 @@ type Deps struct {
 	Bundle    *bundle.Reader
 	Client    kubernetes.Interface
 	ReadOnly  bool
-	Registry  *prometheus.Registry // nil → /metrics returns 503 until wired in Task 8; main always provides one
+	Registry  *prometheus.Registry // nil → /metrics returns 503; main always provides one
 	// Engine is the admission engine the release runs ("webhook"|"map"),
 	// threaded by main from ENGINE_MODE. Empty → "webhook" (see engineMode).
 	Engine string
@@ -44,14 +43,14 @@ type Deps struct {
 }
 
 // Server is the dashboard API server: a ServeMux plus the in-memory audit
-// ring its write handlers (Task 6) append to and /api/audit reads back.
+// ring its write handlers append to and /api/audit reads back.
 type Server struct {
 	deps  Deps
 	audit *Audit
 	mux   *http.ServeMux
 }
 
-// New builds the server and registers every phase-2 route.
+// New builds the server and registers its routes.
 func New(deps Deps) *Server {
 	s := &Server{deps: deps, audit: NewAudit(defaultAuditHistory), mux: http.NewServeMux()}
 	s.routes()
@@ -74,20 +73,20 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/workloads", s.handleWorkloads)
 	s.mux.Handle("/api/workloads/", crossSiteGuard(http.HandlerFunc(s.handleWorkloadAction)))
 	s.mux.HandleFunc("/api/bundle", s.handleBundle)
-	s.mux.HandleFunc("/api/events", s.handleEvents) // Task 7: SSE stream
+	s.mux.HandleFunc("/api/events", s.handleEvents) // SSE stream
 	s.mux.HandleFunc("/api/audit", s.handleAudit)
-	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 until registry wired in Task 8
-	// UI fragments (task 3): reads, polled by the overview page every 5s.
+	s.mux.HandleFunc("/metrics", s.handleMetrics) // 503 when the registry is nil
+	// UI fragments: reads, polled by the overview page every 5s.
 	s.mux.HandleFunc("/ui/fragments/summary", s.handleSummaryFragment)
-	// UI fragments (task 4): namespaces table rows (read) and the per-row
+	// UI fragments: namespaces table rows (read) and the per-row
 	// toggle/drawer dispatch under the subtree.
 	s.mux.HandleFunc("/ui/fragments/namespaces/rows", s.handleNsRowsFragment)
 	s.mux.HandleFunc("/ui/fragments/namespaces/", s.handleNsFragment)
-	// UI fragments (task 5): workloads table rows (read; the filter bar's
+	// UI fragments: workloads table rows (read; the filter bar's
 	// params are proxied) and the per-workload YAML drawer dispatch.
 	s.mux.HandleFunc("/ui/fragments/workloads", s.handleWorkloadRowsFragment)
 	s.mux.HandleFunc("/ui/fragments/workload/", s.handleWorkloadFragment)
-	// UI fragments (task 6): audit table rows (read), polled every 10s.
+	// UI fragments: audit table rows (read), polled every 10s.
 	s.mux.HandleFunc("/ui/fragments/audit", s.handleAuditRowsFragment)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(web.Static()))))
 	s.mux.HandleFunc("/", s.handleIndex) // UI shell; falls through to 404 off-root
@@ -119,7 +118,7 @@ type navItem struct {
 
 // pageData feeds layout.html and the content templates. Summary carries the
 // overview fragment model for page=overview, Workloads the filter
-// preselection for page=workloads, Bundle and Settings the task-6 page models
+// preselection for page=workloads, Bundle and Settings the page models
 // (other pages leave them nil — their template sets never reference them).
 type pageData struct {
 	Title     string

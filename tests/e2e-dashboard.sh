@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke for the kubetrust phase-2 dashboard API on a local kind cluster.
 #
-# Mirrors the proven setup in build/test/e2e-kind.sh (docker build, kind cluster,
+# Mirrors the proven setup in tests/e2e-kind.sh (docker build, kind cluster,
 # `kind load docker-image` — no registry push, plain helm install) and then
 # exercises the dashboard API served by the webhook on :8680 through a
 # port-forward:
@@ -17,11 +17,11 @@
 # lands in ~/.arkade/bin, which this script adds to PATH if kubectl is absent).
 #
 # Usage:
-#   bash build/test/e2e-dashboard.sh              # full run, cluster left running
-#   bash build/test/e2e-dashboard.sh --teardown   # full run, cluster deleted after
+#   bash tests/e2e-dashboard.sh              # full run, cluster left running
+#   bash tests/e2e-dashboard.sh --teardown   # full run, cluster deleted after
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLUSTER_NAME="kubetrust-e2e"
 IMAGE="kubetrust/webhook:e2e"
 RELEASE="kubetrust"
@@ -140,7 +140,7 @@ echo "==> Deploying chart (single install — the chart handles the install race
 # applies it before templates), and the Bundle CR is a weighted post-install
 # hook that runs after the trust-manager webhook patch job.
 helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-    -f "$REPO_ROOT/build/test/values-test.yaml" \
+    -f "$REPO_ROOT/tests/values-test.yaml" \
     --set webhook.image.repository="${IMAGE%%:*}" \
     --set webhook.image.tag="${IMAGE##*:}" \
     --set webhook.image.pullPolicy=IfNotPresent \
@@ -183,7 +183,7 @@ else
   exit 1
 fi
 
-echo "==> Verifying chart surface live (Task 9)"
+echo "==> Verifying chart surface live"
 DEPLOY_PORTS="$(kubectl get deployment kubetrust -n "$NS" -o jsonpath='{.spec.template.spec.containers[0].ports[*].containerPort}')"
 if [ "$DEPLOY_PORTS" = "8443 8680" ]; then
   echo "DASHBOARD PORT OK (containerPorts: $DEPLOY_PORTS)"
@@ -212,7 +212,7 @@ else
   fail "service ports are '$SVC_PORTS', want '443 80'"
 fi
 
-echo "==> Verifying write-scoped RBAC for the webhook SA (Task 9)"
+echo "==> Verifying write-scoped RBAC for the webhook SA"
 CAN_I() {
   local verb="$1" res="$2" out
   out="$(kubectl auth can-i "$verb" "$res" --as="system:serviceaccount:$NS:$RELEASE")"

@@ -28,6 +28,13 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
+      {{- /* kube-webhook-certgen patches the webhook caBundle from the
+      trust-manager-tls Secret. With trust-manager 0.26.0 helmCert.enabled the
+      subchart inlines the caBundle into the ValidatingWebhookConfiguration at
+      render time and its Secret uses a ca.crt key (certgen expects 'ca'), so
+      this container is redundant and would fail — render it only on the
+      cert-manager path where the subchart does not own the caBundle. */}}
+      {{- if not ((index .Values "trust-manager").app.webhook.tls.helmCert.enabled) }}
       - name: patch
         image: "{{ .Values.certGenerator.image.repository }}:{{ .Values.certGenerator.image.tag }}"
         imagePullPolicy: {{ .Values.certGenerator.image.pullPolicy }}
@@ -52,6 +59,7 @@ spec:
           readOnlyRootFilesystem: true
         resources:
           {{- toYaml .Values.certGenerator.resources | nindent 10 }}
+      {{- end }}
       - name: webhook-readiness
         image: "{{ .Values.trustManager.patchJob.kubectlImage }}"
         imagePullPolicy: IfNotPresent

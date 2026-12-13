@@ -47,15 +47,15 @@
 #
 # Prerequisites: docker, kind, helm, kubectl (via `arkade get kubectl` lands
 # in ~/.arkade/bin, added to PATH if absent), curl, python3 (JSON assertions,
-# same precedent as build/test/dev-k3d.sh).
+# same precedent as tests/dev-k3d.sh).
 #
 # Usage:
-#   bash build/test/e2e-map.sh              # full run, cluster left running
-#   bash build/test/e2e-map.sh --teardown   # full run, cluster deleted after
-#   NODE_TAG=v1.99.0 bash build/test/e2e-map.sh   # force the skip path
+#   bash tests/e2e-map.sh              # full run, cluster left running
+#   bash tests/e2e-map.sh --teardown   # full run, cluster deleted after
+#   NODE_TAG=v1.99.0 bash tests/e2e-map.sh   # force the skip path
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLUSTER_NAME="kubetrust-map36"
 NODE_IMAGE_BASE="kindest/node"
 IMAGE="kubetrust/webhook:e2e-map"
@@ -270,7 +270,7 @@ echo "==> Deploying chart with engine.mode=map (single install)"
 # certgen hook is webhook-mode-only, the TLS-cert CREATE hook still runs so
 # the webhook/dashboard pod can start.
 helm upgrade --install "$RELEASE" "$REPO_ROOT/chart" -n "$NS" --create-namespace \
-    -f "$REPO_ROOT/build/test/values-test.yaml" \
+    -f "$REPO_ROOT/tests/values-test.yaml" \
     --set engine.mode=map \
     --set webhook.image.repository="${IMAGE%%:*}" \
     --set webhook.image.tag="${IMAGE##*:}" \

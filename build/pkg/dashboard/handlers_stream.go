@@ -12,8 +12,8 @@ import (
 )
 
 // handleMetrics exposes the wired Prometheus registry via promhttp. A nil
-// registry means metrics were never wired by main (Task 8): 503 tells
-// scrapers the endpoint exists but is unavailable.
+// registry means main never wired one: 503 tells scrapers the endpoint
+// exists but is unavailable.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Registry == nil {
 		writeError(w, http.StatusServiceUnavailable, "metrics registry not wired")
